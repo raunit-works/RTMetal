@@ -28,6 +28,7 @@ export interface AdminReviewsPanelActions {
   onSetStatus: (id: string, status: ProductReviewStatus) => Promise<void>;
   onDeleteReview: (id: string) => Promise<void>;
   onOpenReview: (id: string) => void;
+  onRetryReview: () => void;
   onCloseReview: () => void;
   onMarkNotificationRead: (id: string) => Promise<void>;
   onMarkAllNotificationsRead: () => Promise<void>;
@@ -260,6 +261,7 @@ export function AdminReviewsPanel({
   detail,
   detailLoading = false,
   detailReviewId = null,
+  detailError = null,
   available,
   notificationsAvailable,
   loading = false,
@@ -271,6 +273,7 @@ export function AdminReviewsPanel({
   detail: AdminReviewDetail | null;
   detailLoading?: boolean;
   detailReviewId?: string | null;
+  detailError?: import('@/lib/review/admin-view').AdminReviewFailure | null;
   available: boolean;
   notificationsAvailable: boolean;
   loading?: boolean;
@@ -646,6 +649,8 @@ export function AdminReviewsPanel({
         <AdminReviewDetailDialog
           detail={detail}
           loading={detailLoading}
+          error={detailError}
+          onRetry={actions.onRetryReview}
           onClose={actions.onCloseReview}
         />
       )}

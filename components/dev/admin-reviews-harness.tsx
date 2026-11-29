@@ -151,7 +151,7 @@ export function AdminReviewsHarness() {
         setDetail({
           id: review.id,
           productId: review.productId,
-          productName: review.productName ?? review.productNameSnapshot ?? 'Product unavailable',
+          productName: review.productName ?? 'Product',
           productSlug: review.productSlugSnapshot ?? null,
           division: review.division ?? null,
           categoryName: review.categoryName ?? null,
@@ -161,10 +161,11 @@ export function AdminReviewsHarness() {
           status: review.status,
           createdAt: review.createdAt,
           updatedAt: review.updatedAt,
-          photos: review.images?.length
-            ? [{ id: 'dev-photo-1', url: MOCK_PHOTO_URL, sortOrder: 0 }]
-            : [],
+          photos: (review.images ?? []).map((image) => ({ id: image.id, url: 'https://example.com/photo.webp', sortOrder: image.sortOrder })),
         });
+      },
+      onRetryReview() {
+        setDetailId((current) => current);
       },
       onCloseReview() {
         setDetailId(null);

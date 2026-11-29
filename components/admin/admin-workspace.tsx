@@ -81,12 +81,12 @@ import {
   markAllAdminNotificationsReadAdmin,
   setAdminReviewStatusAdmin,
 } from '@/lib/review/admin';
-import { getAdminReviewFailureMessage, isAdminReviewFailure } from '@/lib/review/admin-view';
 import {
   ADMIN_REVIEW_PAGE_SIZE,
   DEFAULT_ADMIN_REVIEW_QUERY,
   adminReviewUnavailableMessage,
   getAdminReviewFailureMessage,
+  isAdminReviewFailure,
   isCurrentAdminReviewRequest,
   type AdminNotificationsResult,
   type AdminReviewDetail,
@@ -1062,7 +1062,7 @@ export function AdminWorkspace() {
         await runAdminReviewAction(() => deleteAdminNotificationAdmin(id), 'Notification deleted.');
       },
     }),
-    [closeReviewDetail, openReviewDetail, runAdminReviewAction]
+    [closeReviewDetail, openReviewDetail, retryReviewDetail, runAdminReviewAction]
   );
 
   React.useEffect(() => {
