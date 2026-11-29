@@ -105,12 +105,24 @@ function AdminNotificationCard({
 function AdminReviewDetailDialog({
   detail,
   loading,
+  error,
+  onRetry,
   onClose,
 }: {
   detail: AdminReviewDetail | null;
   loading: boolean;
+  error: import('@/lib/review/admin-view').AdminReviewFailure | null;
+  onRetry: () => void;
   onClose: () => void;
 }) {
+  const message = error
+    ? error.status === 400 || error.status === 404 || error.kind === 'invalid'
+      ? 'This review is no longer available.'
+      : error.status === 401 || error.status === 403
+        ? 'Your admin session is no longer valid. Refresh and sign in again.'
+        : 'Review details could not be loaded right now.'
+    : 'This review is no longer available.';
+  const canRetry = Boolean(error && error.status !== 400 && error.status !== 404 && error.kind !== 'invalid');
   return (
     <div
       data-testid="admin-review-detail-dialog"
@@ -140,7 +152,19 @@ function AdminReviewDetailDialog({
               Loading review details…
             </p>
           ) : !detail ? (
-            <p className="text-xs text-muted-foreground">This review is no longer available.</p>
+            <div className="space-y-3">
+              <p data-testid="admin-review-detail-error" className="text-xs text-muted-foreground">{message}</p>
+              {canRetry ? (
+                <button
+                  type="button"
+                  data-testid="admin-review-detail-retry"
+                  onClick={onRetry}
+                  className="inline-flex h-9 items-center rounded-xl border border-gold-deep/40 px-4 text-xs font-medium text-gold-deep hover:bg-gold-deep/5"
+                >
+                  Retry
+                </button>
+              ) : null}
+            </div>
           ) : (
             <div className="space-y-4">
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">

@@ -71,6 +71,7 @@ export interface AdminNotificationsResult {
 export interface AdminReviewFailure {
   kind: 'schema-missing' | 'unavailable' | 'unauthorized' | 'invalid';
   message: string;
+  status?: number;
 }
 
 export interface AdminReviewPhotoView {

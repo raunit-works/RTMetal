@@ -109,7 +109,9 @@ export async function handleAdminReviewDetailRequest(
         'status',
         'created_at',
         'updated_at',
-        'products!inner(id, name, slug, categories!inner(id, name, main_section))',
+        'product_name_snapshot',
+        'product_slug_snapshot',
+        'products(id, name, slug, categories(id, name, main_section))',
       ].join(', ')
     )
     .eq('id', reviewId)
@@ -120,6 +122,7 @@ export async function handleAdminReviewDetailRequest(
     if (code === 'PGRST205' || code === '42P01' || code === '42883') {
       return jsonResponse(503, { message: 'Review database migrations are not applied.' });
     }
+    console.error('[admin-review-detail] review query failed', { reviewId, code });
     return jsonResponse(500, { message: 'Could not load the review.' });
   }
   if (!review) return jsonResponse(404, { message: 'Review not found.' });
@@ -141,7 +144,10 @@ export async function handleAdminReviewDetailRequest(
     .order('sort_order', { ascending: true })
     .order('id', { ascending: true });
 
-  if (imageError) return jsonResponse(500, { message: 'Could not load review photos.' });
+  if (imageError) {
+    console.error('[admin-review-detail] photo query failed', { reviewId, code: String((imageError as { code?: string })?.code ?? '') });
+    return jsonResponse(500, { message: 'Could not load review photos.' });
+  }
 
   const photos: AdminReviewPhotoView[] = [];
   for (const row of imageRows ?? []) {
@@ -151,7 +157,8 @@ export async function handleAdminReviewDetailRequest(
       .from('review-photos')
       .createSignedUrl(storagePath, ADMIN_REVIEW_PHOTO_SIGN_SECONDS);
     if (error || !data?.signedUrl) {
-      return jsonResponse(500, { message: 'Could not prepare review photos.' });
+      console.error('[admin-review-detail] signed url failed', { reviewId, photoId: String(row.id), code: String((error as { code?: string })?.code ?? '') });
+      continue;
     }
     photos.push({
       id: String(row.id),

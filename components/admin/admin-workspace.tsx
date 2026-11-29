@@ -81,6 +81,7 @@ import {
   markAllAdminNotificationsReadAdmin,
   setAdminReviewStatusAdmin,
 } from '@/lib/review/admin';
+import { getAdminReviewFailureMessage, isAdminReviewFailure } from '@/lib/review/admin-view';
 import {
   ADMIN_REVIEW_PAGE_SIZE,
   DEFAULT_ADMIN_REVIEW_QUERY,
@@ -434,6 +435,7 @@ export function AdminWorkspace() {
   const [reviewDetail, setReviewDetail] = React.useState<AdminReviewDetail | null>(null);
   const [reviewDetailId, setReviewDetailId] = React.useState<string | null>(null);
   const [reviewDetailLoading, setReviewDetailLoading] = React.useState(false);
+  const [reviewDetailError, setReviewDetailError] = React.useState<import('@/lib/review/admin-view').AdminReviewFailure | null>(null);
   const reviewDetailRequestRef = React.useRef(0);
   const [adminNotifications, setAdminNotifications] = React.useState<AdminNotificationsResult>({
     notifications: [],
@@ -975,6 +977,7 @@ export function AdminWorkspace() {
     reviewDetailRequestRef.current = requestId;
     setReviewDetailId(id);
     setReviewDetail(null);
+    setReviewDetailError(null);
     setReviewDetailLoading(true);
     try {
       const detail = await getAdminReviewDetail(id);
@@ -982,7 +985,7 @@ export function AdminWorkspace() {
     } catch (error) {
       if (!isCurrentAdminReviewRequest(requestId, reviewDetailRequestRef.current)) return;
       setReviewDetail(null);
-      setMessage({ type: 'error', text: getAdminReviewFailureMessage(error) });
+      setReviewDetailError(isAdminReviewFailure(error) ? error : { kind: 'unavailable', message: getAdminReviewFailureMessage(error) });
     } finally {
       if (isCurrentAdminReviewRequest(requestId, reviewDetailRequestRef.current)) setReviewDetailLoading(false);
     }
@@ -992,8 +995,13 @@ export function AdminWorkspace() {
     reviewDetailRequestRef.current += 1;
     setReviewDetailId(null);
     setReviewDetail(null);
+    setReviewDetailError(null);
     setReviewDetailLoading(false);
   }, []);
+
+  const retryReviewDetail = React.useCallback(() => {
+    if (reviewDetailId) void openReviewDetail(reviewDetailId);
+  }, [openReviewDetail, reviewDetailId]);
 
   const runAdminReviewAction = React.useCallback(
     async (
@@ -1036,6 +1044,7 @@ export function AdminWorkspace() {
       onOpenReview(id) {
         void openReviewDetail(id);
       },
+      onRetryReview: retryReviewDetail,
       onCloseReview: closeReviewDetail,
       async onMarkNotificationRead(id) {
         await runAdminReviewAction(
@@ -4170,6 +4179,7 @@ export function AdminWorkspace() {
           detail={reviewDetail}
           detailLoading={reviewDetailLoading}
           detailReviewId={reviewDetailId}
+          detailError={reviewDetailError}
           available={reviewsAvailable}
           notificationsAvailable={notificationsAvailable}
           loading={reviewsLoading}

@@ -216,8 +216,15 @@ async function readAdminReviewResponse(response: Response): Promise<Record<strin
   const payload = (await response.json().catch(() => ({}))) as Record<string, unknown>;
   if (!response.ok) {
     const message = typeof payload.message === 'string' ? payload.message : 'Review action failed.';
-    const kind = response.status === 403 ? 'unauthorized' : response.status === 404 ? 'invalid' : 'unavailable';
-    throw { kind, message } satisfies AdminReviewFailure;
+    const kind =
+      response.status === 401
+        ? 'unauthorized'
+        : response.status === 403
+          ? 'unauthorized'
+          : response.status === 400 || response.status === 404
+            ? 'invalid'
+            : 'unavailable';
+    throw { kind, message, status: response.status } satisfies AdminReviewFailure & { status: number };
   }
   return payload;
 }

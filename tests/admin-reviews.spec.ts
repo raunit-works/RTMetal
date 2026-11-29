@@ -307,6 +307,38 @@ test.describe('admin review management server contracts', () => {
     expect(calls.signedPaths).toEqual([`${REVIEW_ID}/photo.jpg`]);
     expect(JSON.stringify(payload)).not.toContain('storage_path');
   });
+
+  test('returns 404 for missing review and 500 for detail query failures', async () => {
+    const missing = createFakeServerDependencies({});
+    missing.dependencies.getClient = () => ({
+      from: (table: string) => ({
+        select: () => ({
+          eq: () => ({ maybeSingle: async () => ({ data: null, error: null }) }),
+        }),
+      }),
+      storage: { from: () => ({ createSignedUrl: async () => ({ data: null, error: null }) }) },
+    }) as any;
+    const missingResponse = await handleAdminReviewDetailRequest(
+      new Request(`https://admin.test/api/admin/reviews/detail?reviewId=${REVIEW_ID}`),
+      missing.dependencies
+    );
+    expect(missingResponse.status).toBe(404);
+
+    const failed = createFakeServerDependencies({});
+    failed.dependencies.getClient = () => ({
+      from: (table: string) => ({
+        select: () => ({
+          eq: () => ({ maybeSingle: async () => ({ data: null, error: { code: 'XX000', message: 'boom' } }) }),
+        }),
+      }),
+      storage: { from: () => ({ createSignedUrl: async () => ({ data: null, error: null }) }) },
+    }) as any;
+    const failedResponse = await handleAdminReviewDetailRequest(
+      new Request(`https://admin.test/api/admin/reviews/detail?reviewId=${REVIEW_ID}`),
+      failed.dependencies
+    );
+    expect(failedResponse.status).toBe(500);
+  });
 });
 
 test.describe('admin review management UI harness', () => {
