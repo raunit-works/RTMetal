@@ -226,6 +226,7 @@ function ProductReviewsContent({
   const showReviews = status === 'ready' && reviews.length > 0;
   const showWriteButton = status === 'ready';
   const heading = showReviews ? 'Loved by our customers.' : 'Customer Reviews';
+  const supportingDescription = 'Read customer experiences or share your own.';
 
   return (
     <section
@@ -243,15 +244,16 @@ function ProductReviewsContent({
           <SectionHeading
             eyebrow="CUSTOMER EXPERIENCES"
             title={heading}
-            description="Read customer experiences or share your own."
+            description={supportingDescription}
           />
         </div>
 
         <div className="md:hidden">
-          <h2 className="font-display text-3xl font-medium text-[#302D27]">{heading}</h2>
-          <p className="mt-2 text-sm text-[#302D27]/65">
-            Read customer experiences or share your own.
+          <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[#B18A53]">
+            CUSTOMER EXPERIENCES
           </p>
+          <h2 className="mt-3 font-display text-3xl font-medium text-[#302D27]">{heading}</h2>
+          <p className="mt-2 text-sm text-[#302D27]/65">{supportingDescription}</p>
         </div>
 
         <div className="mt-8 flex flex-col items-center gap-5 text-center">
@@ -357,24 +359,11 @@ function ProductReviewsContent({
         {showEmptyState && (
           <div
             data-testid="reviews-empty"
-            className="mt-10 rounded-2xl border border-dashed border-[#D9D2C6] bg-white/70 px-6 py-10 text-center"
+            className="mt-10 rounded-2xl border border-dashed border-[#D9D2C6] bg-white/70 px-6 py-8 text-center sm:py-10"
           >
-            <h3 className="font-display text-2xl text-[#302D27]">Customer Reviews</h3>
-            <ReviewRatingStars value={null} size="lg" className="mt-4 justify-center" />
-            <p className="mt-3 text-sm font-medium text-[#302D27]">No reviews yet</p>
-            <p className="mt-2 font-display text-2xl text-[#302D27]">
-              Be the first to share your experience.
-            </p>
-            <p className="mx-auto mt-3 max-w-lg text-sm leading-7 text-[#302D27]/65">
+            <p className="mx-auto max-w-lg text-sm leading-7 text-[#302D27]/65">
               Share your thoughts and help other customers discover this product.
             </p>
-            <Button
-              type="button"
-              onClick={() => setFormOpen(true)}
-              className="mt-6 h-12 rounded-full bg-[#302D27] px-7 text-white hover:bg-[#463F34]"
-            >
-              Write a Review
-            </Button>
           </div>
         )}
 

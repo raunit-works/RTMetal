@@ -43,10 +43,12 @@ const COMPACT_FINISH_ALIASES: Record<string, string> = {
   'antique bronze finish': 'Bronze',
 };
 
+const HEX_COLOR = /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
+
 function cleanSwatchColor(value?: string): string | undefined {
   const color = value?.trim();
-  if (!color || /url\s*\(/i.test(color)) return undefined;
-  return color;
+  if (!color) return undefined;
+  return HEX_COLOR.test(color) ? color : undefined;
 }
 
 export function getCompactFinishLabel(name: string): string {
@@ -64,8 +66,8 @@ export function getFinishSwatchVisual(
   finishName: string,
   value?: ProductOptionValue
 ): FinishSwatchVisual {
-  if (value?.swatchType === 'image' && value.swatchImageUrl) {
-    return { imageUrl: value.swatchImageUrl };
+  if (value?.swatchType === 'image' && value.swatchImageUrl?.trim()) {
+    return { imageUrl: value.swatchImageUrl.trim() };
   }
 
   const primary = cleanSwatchColor(value?.swatchColor);
@@ -80,9 +82,9 @@ export function getFinishSwatchVisual(
   }
 
   const fallback = FALLBACK_SWATCHES.find(({ pattern }) => pattern.test(finishName));
-  return {
-    background:
-      fallback?.background ??
-      'linear-gradient(135deg, #eae2d4 0%, #c4b7a4 55%, #9f917d 100%)',
-  };
+  if (fallback) {
+    return { background: fallback.background };
+  }
+
+  return {};
 }

@@ -3,25 +3,23 @@
 import * as React from 'react';
 import { AlertCircle, Check } from 'lucide-react';
 import { useProductVariantContext } from '@/components/products/product-variant-provider';
+import { getFinishSwatchVisual } from '@/lib/product-variants/swatch';
 import type { ProductOptionValue } from '@/lib/types';
 
-function splitSwatchColors(value?: string): string[] {
-  if (!value) return [];
-  return value
-    .split(/[,/|]/)
-    .map((part) => part.trim())
-    .filter(Boolean)
-    .slice(0, 2);
-}
+function SwatchPreview({
+  value,
+  finishName,
+}: {
+  value: ProductOptionValue;
+  finishName: string;
+}) {
+  const visual = getFinishSwatchVisual(finishName, value);
 
-function SwatchPreview({ value }: { value: ProductOptionValue }) {
-  const colors = splitSwatchColors(value.swatchColor);
-
-  if (value.swatchType === 'image' && value.swatchImageUrl) {
+  if (visual.imageUrl) {
     return (
       // eslint-disable-next-line @next/next/no-img-element
       <img
-        src={value.swatchImageUrl}
+        src={visual.imageUrl}
         alt=""
         aria-hidden="true"
         loading="lazy"
@@ -30,24 +28,13 @@ function SwatchPreview({ value }: { value: ProductOptionValue }) {
     );
   }
 
-  if (colors.length === 2) {
+  if (visual.background) {
     return (
       <span
         aria-hidden="true"
-        className="h-full w-full rounded-full"
-        style={{
-          background: `linear-gradient(135deg, ${colors[0]} 0 50%, ${colors[1]} 50% 100%)`,
-        }}
-      />
-    );
-  }
-
-  if (colors.length === 1) {
-    return (
-      <span
-        aria-hidden="true"
-        className="h-full w-full rounded-full"
-        style={{ backgroundColor: colors[0] }}
+        data-testid="swatch-color"
+        className="block h-full w-full rounded-full ring-1 ring-inset ring-black/10"
+        style={{ background: visual.background }}
       />
     );
   }
@@ -55,9 +42,10 @@ function SwatchPreview({ value }: { value: ProductOptionValue }) {
   return (
     <span
       aria-hidden="true"
-      className="flex h-full w-full items-center justify-center rounded-full bg-muted text-[10px] font-semibold uppercase text-foreground"
+      data-testid="swatch-fallback"
+      className="flex h-full w-full items-center justify-center rounded-full bg-muted text-[10px] font-semibold uppercase text-foreground ring-1 ring-inset ring-black/10"
     >
-      {value.name.slice(0, 2)}
+      {finishName.slice(0, 2)}
     </span>
   );
 }
@@ -100,6 +88,7 @@ export function ProductVariantSelector() {
           const isSelected = selectedVariant?.id === variant.id;
           const variantUnavailable =
             variant.availability === 'out_of_stock' || variant.stockQuantity === 0;
+          const finishName = value.name || variant.finishName || 'Finish';
 
           return (
             <button
@@ -107,28 +96,30 @@ export function ProductVariantSelector() {
               type="button"
               role="radio"
               aria-checked={isSelected}
-              aria-label={`${value.name}${variantUnavailable ? ' (unavailable)' : ''}`}
-              title={value.name}
+              aria-label={`${finishName}${variantUnavailable ? ' (unavailable)' : ''}`}
+              title={finishName}
+              data-testid="variant-finish-swatch"
+              data-finish-name={finishName}
               onClick={() => selectVariant(variant.id)}
-              className={`relative h-9 w-9 rounded-full border transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ${
+              className={`relative h-11 w-11 rounded-full border transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ${
                 isSelected
                   ? 'border-gold-deep ring-2 ring-gold/60 ring-offset-2 ring-offset-background'
                   : 'border-border hover:border-gold/70'
-              } ${variantUnavailable ? 'opacity-45' : ''}`}
+              } ${variantUnavailable ? 'opacity-55' : ''}`}
             >
-              <span className="absolute inset-1 overflow-hidden rounded-full">
-                <SwatchPreview value={value} />
+              <span className="absolute inset-1 overflow-hidden rounded-full bg-background">
+                <SwatchPreview value={value} finishName={finishName} />
               </span>
               {isSelected && (
                 <Check
                   aria-hidden="true"
-                  className="absolute -right-1 -top-1 h-3.5 w-3.5 rounded-full bg-foreground p-[1px] text-background"
+                  className="absolute -right-0.5 -top-0.5 h-4 w-4 rounded-full bg-foreground p-[2px] text-background shadow-sm"
                 />
               )}
               {variantUnavailable && (
                 <span
                   aria-hidden="true"
-                  className="absolute inset-1 rounded-full bg-background/40"
+                  className="absolute inset-1 rounded-full bg-background/35"
                 />
               )}
             </button>

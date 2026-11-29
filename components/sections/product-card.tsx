@@ -53,12 +53,25 @@ function FinishSwatchPreview({
     );
   }
 
+  if (visual.background) {
+    return (
+      <span
+        aria-hidden="true"
+        data-testid="swatch-color"
+        className="block h-full w-full rounded-full ring-1 ring-inset ring-black/10"
+        style={{ background: visual.background }}
+      />
+    );
+  }
+
   return (
     <span
       aria-hidden="true"
-      className="block h-full w-full rounded-full"
-      style={{ background: visual.background }}
-    />
+      data-testid="swatch-fallback"
+      className="flex h-full w-full items-center justify-center rounded-full bg-muted text-[9px] font-semibold uppercase text-foreground ring-1 ring-inset ring-black/10"
+    >
+      {finishName.slice(0, 2)}
+    </span>
   );
 }
 
