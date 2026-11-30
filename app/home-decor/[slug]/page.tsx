@@ -22,11 +22,10 @@ import {
   VariantWhatsAppButton,
 } from '@/components/products/product-variant-enquiry';
 import {
-  getPublicProductBySlugAsync,
-  getPublicProductWithCategoriesAsync,
   getRelatedProductsForCategoryAsync,
   getProductsForSectionAsync,
 } from '@/lib/data-access';
+import { getPublicProductWithCategoriesCached } from '@/lib/data-access-cached';
 import { isCategoryInSection } from '@/lib/category-hierarchy';
 import { getProductRatingDisplay } from '@/lib/catalog/product-rating';
 import { getSiteUrlForPath } from '@/lib/site-url';
@@ -40,7 +39,7 @@ interface ProductDetailPageProps {
 
 export async function generateMetadata({ params }: ProductDetailPageProps): Promise<Metadata> {
   const { slug } = await params;
-  const product = await getPublicProductBySlugAsync(slug);
+  const { product } = await getPublicProductWithCategoriesCached(slug);
 
   if (!product) {
     return {
@@ -74,7 +73,7 @@ export async function generateMetadata({ params }: ProductDetailPageProps): Prom
 
 export default async function ProductDetailPage({ params }: ProductDetailPageProps) {
   const { slug } = await params;
-  const { product, categories } = await getPublicProductWithCategoriesAsync(slug);
+  const { product, categories } = await getPublicProductWithCategoriesCached(slug);
 
   if (!product) {
     notFound();
