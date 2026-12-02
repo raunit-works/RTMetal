@@ -156,10 +156,13 @@ function createFakeServerDependencies(options: {
     removedPaths: [] as string[],
     deleted: false,
     signedPaths: [] as string[],
+    authCatalogQueries: [] as string[],
+    serviceCatalogQueries: [] as string[],
   };
 
   const client = {
     from(table: string) {
+      if (table === 'products' || table === 'categories') calls.authCatalogQueries.push(table);
       const filters: Record<string, string> = {};
       let operation = 'select';
       const builder: any = {
@@ -262,6 +265,7 @@ function createFakeServerDependencies(options: {
       userId: options.isAdmin === false ? null : 'admin-user',
     }),
     getClient: () => client as never,
+    getAuthClient: async () => client as never,
   } as AdminReviewServerDependencies;
 
   return { dependencies, calls };
@@ -342,15 +346,36 @@ test.describe('admin review management server contracts', () => {
     expect(JSON.stringify(payload)).not.toContain('storage_path');
   });
 
+  test('reads catalog metadata with the authenticated admin client when service role lacks SELECT', async () => {
+    const { dependencies, calls } = createFakeServerDependencies({});
+    const serviceClient = dependencies.getClient();
+    dependencies.getClient = () =>
+      ({
+        from: (table: string) => {
+          calls.serviceCatalogQueries.push(table);
+          return serviceClient.from(table);
+        },
+        storage: serviceClient.storage,
+      }) as never;
+
+    const response = await handleAdminReviewDetailRequest(
+      new Request(`https://admin.test/api/admin/reviews/detail?reviewId=${REVIEW_ID}`),
+      dependencies
+    );
+
+    expect(response.status).toBe(200);
+    expect(calls.authCatalogQueries).toEqual(['products', 'categories']);
+    expect(calls.serviceCatalogQueries).toEqual([]);
+  });
+
   test('returns 404 for missing review and 500 for detail query failures', async () => {
     const missing = createFakeServerDependencies({});
-    missing.dependencies.getClient = () => ({
+    missing.dependencies.getAuthClient = async () => ({
       from: (table: string) => ({
         select: () => ({
           eq: () => ({ maybeSingle: async () => ({ data: null, error: null }) }),
         }),
       }),
-      storage: { from: () => ({ createSignedUrl: async () => ({ data: null, error: null }) }) },
     }) as any;
     const missingResponse = await handleAdminReviewDetailRequest(
       new Request(`https://admin.test/api/admin/reviews/detail?reviewId=${REVIEW_ID}`),
@@ -359,13 +384,12 @@ test.describe('admin review management server contracts', () => {
     expect(missingResponse.status).toBe(404);
 
     const failed = createFakeServerDependencies({});
-    failed.dependencies.getClient = () => ({
+    failed.dependencies.getAuthClient = async () => ({
       from: (table: string) => ({
         select: () => ({
           eq: () => ({ maybeSingle: async () => ({ data: null, error: { code: 'XX000', message: 'boom' } }) }),
         }),
       }),
-      storage: { from: () => ({ createSignedUrl: async () => ({ data: null, error: null }) }) },
     }) as any;
     const failedResponse = await handleAdminReviewDetailRequest(
       new Request(`https://admin.test/api/admin/reviews/detail?reviewId=${REVIEW_ID}`),

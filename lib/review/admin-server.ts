@@ -1,3 +1,4 @@
+import { createSupabaseServerClient } from '@/lib/supabase/server';
 import { getSupabaseServiceClient } from '@/lib/supabase/service';
 import { verifyAdminAccess } from '@/lib/supabase/admin';
 import type { MainSection } from '@/lib/types';
@@ -9,7 +10,8 @@ import {
   type AdminReviewPhotoView,
 } from './admin-view';
 
-type AdminSupabaseClient = ReturnType<typeof getSupabaseServiceClient>;
+type AdminServiceClient = ReturnType<typeof getSupabaseServiceClient>;
+type AdminAuthClient = Awaited<ReturnType<typeof createSupabaseServerClient>>;
 
 export interface AdminIdentity {
   isAdmin: boolean;
@@ -18,7 +20,8 @@ export interface AdminIdentity {
 
 export interface AdminReviewServerDependencies {
   verifyAdmin: () => Promise<AdminIdentity>;
-  getClient: () => AdminSupabaseClient;
+  getClient: () => AdminServiceClient;
+  getAuthClient: () => Promise<AdminAuthClient>;
 }
 
 interface StorageEntry {
@@ -65,6 +68,22 @@ function readNumber(value: unknown, fallback = 0): number {
   return Number.isFinite(parsed) ? parsed : fallback;
 }
 
+function readLogValue(value: unknown): string {
+  return typeof value === 'string'
+    ? value.replace(/[\u0000-\u001F\u007F]+/g, ' ').trim().slice(0, 300)
+    : '';
+}
+
+function getSanitizedError(error: unknown) {
+  const details = error as { code?: unknown; message?: unknown; details?: unknown; hint?: unknown } | null;
+  return {
+    code: readLogValue(details?.code).slice(0, 40),
+    message: readLogValue(details?.message),
+    details: readLogValue(details?.details),
+    hint: readLogValue(details?.hint),
+  };
+}
+
 async function requireAdmin(
   dependencies: AdminReviewServerDependencies
 ): Promise<AdminIdentity | Response> {
@@ -96,14 +115,21 @@ export async function handleAdminReviewDetailRequest(
     return jsonResponse(400, { message: 'Invalid review identifier.' });
   }
 
-  let client: AdminSupabaseClient;
+  let serviceClient: AdminServiceClient;
   try {
-    client = dependencies.getClient();
+    serviceClient = dependencies.getClient();
   } catch {
     return jsonResponse(503, { message: 'Review service is not configured.' });
   }
 
-  const { data: review, error: reviewError } = await client
+  let authClient: AdminAuthClient;
+  try {
+    authClient = await dependencies.getAuthClient();
+  } catch {
+    return jsonResponse(503, { message: 'Review service is not configured.' });
+  }
+
+  const { data: review, error: reviewError } = await authClient
     .from('product_reviews')
     .select(
       [
@@ -123,11 +149,18 @@ export async function handleAdminReviewDetailRequest(
     .maybeSingle();
 
   if (reviewError) {
-    const code = String((reviewError as { code?: string })?.code ?? '');
+    const sanitized = getSanitizedError(reviewError);
+    const code = sanitized.code;
     if (code === 'PGRST205' || code === '42P01' || code === '42883') {
       return jsonResponse(503, { message: 'Review database migrations are not applied.' });
     }
-    console.error('[admin-review-detail] review query failed', { reviewId, code });
+    console.error('[admin-review-detail] review query failed', {
+      reviewId,
+      code,
+      message: sanitized.message,
+      details: sanitized.details,
+      hint: sanitized.hint,
+    });
     return jsonResponse(500, { message: 'Could not load the review.' });
   }
   if (!review) return jsonResponse(404, { message: 'Review not found.' });
@@ -138,16 +171,20 @@ export async function handleAdminReviewDetailRequest(
   const productId = readString(reviewRow.product_id);
 
   if (productId) {
-    const { data: productRow, error: productError } = await client
+    const { data: productRow, error: productError } = await authClient
       .from('products')
       .select('id, name, slug, category_id')
       .eq('id', productId)
       .maybeSingle();
 
     if (productError) {
+      const sanitized = getSanitizedError(productError);
       console.error('[admin-review-detail] product query failed', {
         reviewId,
-        code: String((productError as { code?: string })?.code ?? ''),
+        code: sanitized.code,
+        message: sanitized.message,
+        details: sanitized.details,
+        hint: sanitized.hint,
       });
       return jsonResponse(500, { message: 'Could not load the review product.' });
     }
@@ -156,16 +193,20 @@ export async function handleAdminReviewDetailRequest(
     const categoryId = readString(product?.category_id);
 
     if (categoryId) {
-      const { data: categoryRow, error: categoryError } = await client
+      const { data: categoryRow, error: categoryError } = await authClient
         .from('categories')
         .select('id, name, main_section')
         .eq('id', categoryId)
         .maybeSingle();
 
       if (categoryError) {
+        const sanitized = getSanitizedError(categoryError);
         console.error('[admin-review-detail] category query failed', {
           reviewId,
-          code: String((categoryError as { code?: string })?.code ?? ''),
+          code: sanitized.code,
+          message: sanitized.message,
+          details: sanitized.details,
+          hint: sanitized.hint,
         });
         return jsonResponse(500, { message: 'Could not load the review category.' });
       }
@@ -174,7 +215,7 @@ export async function handleAdminReviewDetailRequest(
     }
   }
 
-  const { data: imageRows, error: imageError } = await client
+  const { data: imageRows, error: imageError } = await authClient
     .from('product_review_images')
     .select('id, storage_path, sort_order')
     .eq('review_id', reviewId)
@@ -182,7 +223,14 @@ export async function handleAdminReviewDetailRequest(
     .order('id', { ascending: true });
 
   if (imageError) {
-    console.error('[admin-review-detail] photo query failed', { reviewId, code: String((imageError as { code?: string })?.code ?? '') });
+    const sanitized = getSanitizedError(imageError);
+    console.error('[admin-review-detail] photo query failed', {
+      reviewId,
+      code: sanitized.code,
+      message: sanitized.message,
+      details: sanitized.details,
+      hint: sanitized.hint,
+    });
     return jsonResponse(500, { message: 'Could not load review photos.' });
   }
 
@@ -190,11 +238,19 @@ export async function handleAdminReviewDetailRequest(
   for (const row of imageRows ?? []) {
     const storagePath = readString(row.storage_path);
     if (!storagePath || !storagePath.startsWith(`${reviewId}/`)) continue;
-    const { data, error } = await client.storage
+    const { data, error } = await serviceClient.storage
       .from('review-photos')
       .createSignedUrl(storagePath, ADMIN_REVIEW_PHOTO_SIGN_SECONDS);
     if (error || !data?.signedUrl) {
-      console.error('[admin-review-detail] signed url failed', { reviewId, photoId: String(row.id), code: String((error as { code?: string })?.code ?? '') });
+      const sanitized = getSanitizedError(error);
+      console.error('[admin-review-detail] signed url failed', {
+        reviewId,
+        photoId: String(row.id),
+        code: sanitized.code,
+        message: sanitized.message,
+        details: sanitized.details,
+        hint: sanitized.hint,
+      });
       continue;
     }
     photos.push({
@@ -331,5 +387,6 @@ export function createAdminReviewServerHandlers() {
       return { isAdmin: result.isAdmin, userId: result.userId };
     },
     getClient: getSupabaseServiceClient,
+    getAuthClient: createSupabaseServerClient,
   } satisfies AdminReviewServerDependencies;
 }
