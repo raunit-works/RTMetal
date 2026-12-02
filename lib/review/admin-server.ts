@@ -68,19 +68,28 @@ function readNumber(value: unknown, fallback = 0): number {
   return Number.isFinite(parsed) ? parsed : fallback;
 }
 
-function readLogValue(value: unknown): string {
+function redactLogValue(value: unknown): string {
   return typeof value === 'string'
-    ? value.replace(/[\u0000-\u001F\u007F]+/g, ' ').trim().slice(0, 300)
+    ? value
+        .replace(/[\u0000-\u001F\u007F]+/g, ' ')
+        .replace(/\bhttps?:\/\/[^\s]+/gi, '[redacted-url]')
+        .replace(/\beyJ[A-Za-z0-9_-]*\.[A-Za-z0-9_-]*\.[A-Za-z0-9_-]*\b/g, '[redacted-token]')
+        .replace(/\b(?:sb_secret|sb_publishable|service_role|apikey|authorization|bearer)\b[^\s]*/gi, '[redacted-secret]')
+        .replace(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi, '[redacted-email]')
+        .replace(/\b(?:\+?\d[\d\s-]{7,}\d)\b/g, '[redacted-number]')
+        .replace(/\b[A-Za-z0-9_-]{32,}\b/g, '[redacted-token]')
+        .trim()
+        .slice(0, 300)
     : '';
 }
 
 function getSanitizedError(error: unknown) {
   const details = error as { code?: unknown; message?: unknown; details?: unknown; hint?: unknown } | null;
   return {
-    code: readLogValue(details?.code).slice(0, 40),
-    message: readLogValue(details?.message),
-    details: readLogValue(details?.details),
-    hint: readLogValue(details?.hint),
+    code: redactLogValue(details?.code).slice(0, 40),
+    message: redactLogValue(details?.message),
+    details: redactLogValue(details?.details),
+    hint: redactLogValue(details?.hint),
   };
 }
 
@@ -129,7 +138,7 @@ export async function handleAdminReviewDetailRequest(
     return jsonResponse(503, { message: 'Review service is not configured.' });
   }
 
-  const { data: review, error: reviewError } = await authClient
+  const { data: review, error: reviewError } = await serviceClient
     .from('product_reviews')
     .select(
       [
@@ -215,7 +224,7 @@ export async function handleAdminReviewDetailRequest(
     }
   }
 
-  const { data: imageRows, error: imageError } = await authClient
+  const { data: imageRows, error: imageError } = await serviceClient
     .from('product_review_images')
     .select('id, storage_path, sort_order')
     .eq('review_id', reviewId)

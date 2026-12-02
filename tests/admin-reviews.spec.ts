@@ -158,11 +158,48 @@ function createFakeServerDependencies(options: {
     signedPaths: [] as string[],
     authCatalogQueries: [] as string[],
     serviceCatalogQueries: [] as string[],
+    authReviewQueries: [] as string[],
+    serviceReviewQueries: [] as string[],
+    serviceClientRequested: 0,
+    authClientRequested: 0,
   };
 
-  const client = {
+  const createDeniedQuery = (table: string) => {
+    const error = { code: '42501', message: `permission denied for table ${table}` };
+    const builder: any = {
+      select() {
+        return builder;
+      },
+      eq() {
+        return builder;
+      },
+      order() {
+        return builder;
+      },
+      maybeSingle: async () => ({ data: null, error }),
+      then(resolve: (value: unknown) => unknown, reject: (error: unknown) => unknown) {
+        return Promise.resolve({ data: null, error }).then(resolve, reject);
+      },
+    };
+    return builder;
+  };
+
+  const createClient = (role: 'authenticated' | 'service_role') => ({
     from(table: string) {
-      if (table === 'products' || table === 'categories') calls.authCatalogQueries.push(table);
+      const isCatalog = table === 'products' || table === 'categories';
+      const isReview = table === 'product_reviews' || table === 'product_review_images';
+
+      if (role === 'service_role' && isCatalog) {
+        calls.serviceCatalogQueries.push(table);
+        return createDeniedQuery(table);
+      }
+      if (role === 'authenticated' && isReview) {
+        calls.authReviewQueries.push(table);
+        return createDeniedQuery(table);
+      }
+      if (isCatalog) calls.authCatalogQueries.push(table);
+      if (isReview) calls.serviceReviewQueries.push(table);
+
       const filters: Record<string, string> = {};
       let operation = 'select';
       const builder: any = {
@@ -257,15 +294,23 @@ function createFakeServerDependencies(options: {
         };
       },
     },
-  };
+  });
 
+  const serviceClient = createClient('service_role');
+  const authClient = createClient('authenticated');
   const dependencies = {
     verifyAdmin: async () => ({
       isAdmin: options.isAdmin !== false,
       userId: options.isAdmin === false ? null : 'admin-user',
     }),
-    getClient: () => client as never,
-    getAuthClient: async () => client as never,
+    getClient: () => {
+      calls.serviceClientRequested += 1;
+      return serviceClient as never;
+    },
+    getAuthClient: async () => {
+      calls.authClientRequested += 1;
+      return authClient as never;
+    },
   } as AdminReviewServerDependencies;
 
   return { dependencies, calls };
@@ -298,6 +343,18 @@ test.describe('admin review management server contracts', () => {
     expect(crossOriginResponse.status).toBe(403);
     expect(crossOrigin.calls.removedPaths).toEqual([]);
     expect(crossOrigin.calls.deleted).toBe(false);
+  });
+
+  test('rejects non-admin detail requests before requesting privileged clients', async () => {
+    const { dependencies, calls } = createFakeServerDependencies({ isAdmin: false });
+    const response = await handleAdminReviewDetailRequest(
+      new Request(`https://admin.test/api/admin/reviews/detail?reviewId=${REVIEW_ID}`),
+      dependencies
+    );
+
+    expect(response.status).toBe(403);
+    expect(calls.serviceClientRequested).toBe(0);
+    expect(calls.authClientRequested).toBe(0);
   });
 
   test('deletes stored photos before the review row', async () => {
@@ -346,17 +403,8 @@ test.describe('admin review management server contracts', () => {
     expect(JSON.stringify(payload)).not.toContain('storage_path');
   });
 
-  test('reads catalog metadata with the authenticated admin client when service role lacks SELECT', async () => {
+  test('uses authenticated catalogue reads and service-role review reads under QA privileges', async () => {
     const { dependencies, calls } = createFakeServerDependencies({});
-    const serviceClient = dependencies.getClient();
-    dependencies.getClient = () =>
-      ({
-        from: (table: string) => {
-          calls.serviceCatalogQueries.push(table);
-          return serviceClient.from(table);
-        },
-        storage: serviceClient.storage,
-      }) as never;
 
     const response = await handleAdminReviewDetailRequest(
       new Request(`https://admin.test/api/admin/reviews/detail?reviewId=${REVIEW_ID}`),
@@ -366,11 +414,13 @@ test.describe('admin review management server contracts', () => {
     expect(response.status).toBe(200);
     expect(calls.authCatalogQueries).toEqual(['products', 'categories']);
     expect(calls.serviceCatalogQueries).toEqual([]);
+    expect(calls.serviceReviewQueries).toEqual(['product_reviews', 'product_review_images']);
+    expect(calls.authReviewQueries).toEqual([]);
   });
 
   test('returns 404 for missing review and 500 for detail query failures', async () => {
     const missing = createFakeServerDependencies({});
-    missing.dependencies.getAuthClient = async () => ({
+    missing.dependencies.getClient = () => ({
       from: (table: string) => ({
         select: () => ({
           eq: () => ({ maybeSingle: async () => ({ data: null, error: null }) }),
@@ -384,7 +434,7 @@ test.describe('admin review management server contracts', () => {
     expect(missingResponse.status).toBe(404);
 
     const failed = createFakeServerDependencies({});
-    failed.dependencies.getAuthClient = async () => ({
+    failed.dependencies.getClient = () => ({
       from: (table: string) => ({
         select: () => ({
           eq: () => ({ maybeSingle: async () => ({ data: null, error: { code: 'XX000', message: 'boom' } }) }),
