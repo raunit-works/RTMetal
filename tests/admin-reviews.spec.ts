@@ -174,21 +174,41 @@ function createFakeServerDependencies(options: {
           return builder;
         },
         maybeSingle() {
+          if (table === 'products') {
+            return Promise.resolve({
+              data: {
+                id: filters.id ?? 'product-row',
+                name: 'Brass Wall Piece',
+                slug: 'brass-wall-piece',
+                category_id: 'category-row',
+              },
+              error: null,
+            });
+          }
+          if (table === 'categories') {
+            return Promise.resolve({
+              data: {
+                id: filters.id ?? 'category-row',
+                name: 'Wall Decor',
+                main_section: 'home_decor',
+              },
+              error: null,
+            });
+          }
           if (table !== 'product_reviews') return Promise.resolve({ data: null, error: null });
           if (options.reviewExists === false) return Promise.resolve({ data: null, error: null });
           return Promise.resolve({
             data: {
               id: filters.id ?? REVIEW_ID,
+              product_id: 'product-row',
               created_at: '2026-11-20T10:00:00.000Z',
+              updated_at: '2026-11-21T10:00:00.000Z',
               customer_name: 'Asha Mehta',
+              rating: 5,
+              content: 'The brass finish looks excellent.',
+              status: 'published',
               product_name_snapshot: 'Brass Wall Piece',
-              products: [
-                {
-                  name: 'Brass Wall Piece',
-                  slug: 'brass-wall-piece',
-                  categories: [{ name: 'Wall Decor', main_section: 'home_decor' }],
-                },
-              ],
+              product_slug_snapshot: 'brass-wall-piece',
             },
             error: null,
           });
@@ -302,7 +322,21 @@ test.describe('admin review management server contracts', () => {
 
     expect(response.status).toBe(200);
     expect(response.headers.get('cache-control')).toBe('no-store');
-    const payload = (await response.json()) as { review: { photos: Array<{ url: string }> } };
+    const payload = (await response.json()) as {
+      review: {
+        productName: string;
+        division: string | null;
+        categoryName: string | null;
+        content: string;
+        rating: number;
+        photos: Array<{ url: string }>;
+      };
+    };
+    expect(payload.review.productName).toBe('Brass Wall Piece');
+    expect(payload.review.division).toBe('home_decor');
+    expect(payload.review.categoryName).toBe('Wall Decor');
+    expect(payload.review.content).toBe('The brass finish looks excellent.');
+    expect(payload.review.rating).toBe(5);
     expect(payload.review.photos[0]?.url).toBe('https://signed.test/photo.jpg');
     expect(calls.signedPaths).toEqual([`${REVIEW_ID}/photo.jpg`]);
     expect(JSON.stringify(payload)).not.toContain('storage_path');
@@ -338,6 +372,16 @@ test.describe('admin review management server contracts', () => {
       failed.dependencies
     );
     expect(failedResponse.status).toBe(500);
+
+    const unavailable = createFakeServerDependencies({});
+    unavailable.dependencies.getClient = () => {
+      throw new Error('SERVICE_UNAVAILABLE: Supabase service configuration is not available.');
+    };
+    const unavailableResponse = await handleAdminReviewDetailRequest(
+      new Request(`https://admin.test/api/admin/reviews/detail?reviewId=${REVIEW_ID}`),
+      unavailable.dependencies
+    );
+    expect(unavailableResponse.status).toBe(503);
   });
 });
 

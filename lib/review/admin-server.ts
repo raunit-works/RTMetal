@@ -96,7 +96,13 @@ export async function handleAdminReviewDetailRequest(
     return jsonResponse(400, { message: 'Invalid review identifier.' });
   }
 
-  const client = dependencies.getClient();
+  let client: AdminSupabaseClient;
+  try {
+    client = dependencies.getClient();
+  } catch {
+    return jsonResponse(503, { message: 'Review service is not configured.' });
+  }
+
   const { data: review, error: reviewError } = await client
     .from('product_reviews')
     .select(
@@ -111,7 +117,6 @@ export async function handleAdminReviewDetailRequest(
         'updated_at',
         'product_name_snapshot',
         'product_slug_snapshot',
-        'products(id, name, slug, categories(id, name, main_section))',
       ].join(', ')
     )
     .eq('id', reviewId)
@@ -128,14 +133,46 @@ export async function handleAdminReviewDetailRequest(
   if (!review) return jsonResponse(404, { message: 'Review not found.' });
 
   const reviewRow = review as unknown as Record<string, unknown>;
-  const productsValue = reviewRow.products;
-  const productRecord = Array.isArray(productsValue) ? productsValue[0] : productsValue;
-  const product = productRecord as Record<string, unknown> | null | undefined;
-  const categoryValue = product?.categories;
-  const category = (Array.isArray(categoryValue) ? categoryValue[0] : categoryValue) as
-    | Record<string, unknown>
-    | null
-    | undefined;
+  let product: Record<string, unknown> | null = null;
+  let category: Record<string, unknown> | null = null;
+  const productId = readString(reviewRow.product_id);
+
+  if (productId) {
+    const { data: productRow, error: productError } = await client
+      .from('products')
+      .select('id, name, slug, category_id')
+      .eq('id', productId)
+      .maybeSingle();
+
+    if (productError) {
+      console.error('[admin-review-detail] product query failed', {
+        reviewId,
+        code: String((productError as { code?: string })?.code ?? ''),
+      });
+      return jsonResponse(500, { message: 'Could not load the review product.' });
+    }
+
+    product = (productRow as unknown as Record<string, unknown> | null) ?? null;
+    const categoryId = readString(product?.category_id);
+
+    if (categoryId) {
+      const { data: categoryRow, error: categoryError } = await client
+        .from('categories')
+        .select('id, name, main_section')
+        .eq('id', categoryId)
+        .maybeSingle();
+
+      if (categoryError) {
+        console.error('[admin-review-detail] category query failed', {
+          reviewId,
+          code: String((categoryError as { code?: string })?.code ?? ''),
+        });
+        return jsonResponse(500, { message: 'Could not load the review category.' });
+      }
+
+      category = (categoryRow as unknown as Record<string, unknown> | null) ?? null;
+    }
+  }
 
   const { data: imageRows, error: imageError } = await client
     .from('product_review_images')
