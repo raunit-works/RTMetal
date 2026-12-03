@@ -375,12 +375,35 @@ export async function handleAdminReviewDeleteRequest(
     });
   }
 
+  // Capture notification IDs linked to this review before deletion.
+  // The foreign key uses ON DELETE SET NULL, so deleting the review row
+  // would nullify review_id and make the linked notifications unidentifiable.
+  const { data: linkedNotifications } = await client
+    .from('admin_notifications')
+    .select('id')
+    .eq('review_id', reviewId);
+  const linkedNotificationIds = (linkedNotifications ?? []).map((n) => n.id);
+
   const { error: deleteError } = await client.from('product_reviews').delete().eq('id', reviewId);
   if (deleteError) {
     return jsonResponse(500, {
       message: 'Review photos were removed, but the review record could not be deleted. Retry deletion.',
       partialCleanup: true,
     });
+  }
+
+  // Remove notifications linked to the successfully deleted review only.
+  if (linkedNotificationIds.length > 0) {
+    const { error: notificationError } = await client
+      .from('admin_notifications')
+      .delete()
+      .in('id', linkedNotificationIds);
+    if (notificationError) {
+      console.error('[admin-review-delete] notification cleanup failed', {
+        reviewId,
+        ...getSanitizedError(notificationError),
+      });
+    }
   }
 
   return jsonResponse(200, {
