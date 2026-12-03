@@ -20,6 +20,18 @@ import type { User as SupabaseUser } from '@supabase/supabase-js';
 
 const curatedServices = getServices();
 
+// Skip the Supabase auth network call for logged-out visitors: no session
+// cookie means there is nothing to resolve. Signed-in users keep the existing
+// `getUser()` + `is_admin` verification path.
+function hasBrowserAuthCookie(): boolean {
+  if (typeof document === 'undefined') return false;
+  return document.cookie.split(';').some((entry) => {
+    const name = entry.split('=')[0]?.trim();
+    if (!name) return false;
+    return name === 'supabase-auth-token' || /^sb-.*-auth-token(?:\.\d+)?$/.test(name);
+  });
+}
+
 const navLinks = [
   { label: 'Home', href: '/' },
   {
@@ -300,10 +312,15 @@ export function Navbar() {
         }
       };
 
-      supabase.auth.getUser().then(({ data: { user } }) => {
-        setUser(user);
-        checkAdminStatus(user);
-      });
+      if (hasBrowserAuthCookie()) {
+        supabase.auth.getUser().then(({ data: { user } }) => {
+          setUser(user);
+          checkAdminStatus(user);
+        });
+      } else {
+        setUser(null);
+        setIsAdmin(false);
+      }
 
       const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
         const u = session?.user ?? null;

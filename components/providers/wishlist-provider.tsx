@@ -24,6 +24,18 @@ interface WishlistContextType {
 
 const WishlistContext = React.createContext<WishlistContextType | undefined>(undefined);
 
+// The Supabase SSR client stores the session in cookies (`sb-<ref>-auth-token`,
+// optionally chunked). Logged-out visitors have no such cookie, so there is no
+// session to resolve and the network `auth.getUser()` call can be skipped.
+function hasBrowserAuthCookie(): boolean {
+  if (typeof document === 'undefined') return false;
+  return document.cookie.split(';').some((entry) => {
+    const name = entry.split('=')[0]?.trim();
+    if (!name) return false;
+    return name === 'supabase-auth-token' || /^sb-.*-auth-token(?:\.\d+)?$/.test(name);
+  });
+}
+
 export function WishlistProvider({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const [wishlistIds, setWishlistIds] = React.useState<Set<string>>(new Set());
@@ -61,15 +73,21 @@ export function WishlistProvider({ children }: { children: React.ReactNode }) {
     try {
       const supabase = createSupabaseBrowserClient();
 
-      supabase.auth.getUser().then(({ data: { user } }) => {
-        if (user) {
-          loadWishlist(user.id);
-        } else {
-          setIsAuthenticated(false);
-          setWishlistIds(new Set());
-          setLoading(false);
-        }
-      });
+      if (hasBrowserAuthCookie()) {
+        supabase.auth.getUser().then(({ data: { user } }) => {
+          if (user) {
+            loadWishlist(user.id);
+          } else {
+            setIsAuthenticated(false);
+            setWishlistIds(new Set());
+            setLoading(false);
+          }
+        });
+      } else {
+        setIsAuthenticated(false);
+        setWishlistIds(new Set());
+        setLoading(false);
+      }
 
       const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
         if (session?.user) {
@@ -163,21 +181,37 @@ export function WishlistProvider({ children }: { children: React.ReactNode }) {
     [isAuthenticated, wishlistIds, addItem, removeItem]
   );
 
+  const openGuestPrompt = React.useCallback(() => setIsGuestPromptOpen(true), []);
+  const closeGuestPrompt = React.useCallback(() => setIsGuestPromptOpen(false), []);
+
+  const contextValue = React.useMemo<WishlistContextType>(
+    () => ({
+      wishlistIds,
+      wishlistCount: wishlistIds.size,
+      isInWishlist,
+      addItem,
+      removeItem,
+      toggleItem,
+      loading,
+      isGuestPromptOpen,
+      openGuestPrompt,
+      closeGuestPrompt,
+    }),
+    [
+      wishlistIds,
+      isInWishlist,
+      addItem,
+      removeItem,
+      toggleItem,
+      loading,
+      isGuestPromptOpen,
+      openGuestPrompt,
+      closeGuestPrompt,
+    ]
+  );
+
   return (
-    <WishlistContext.Provider
-      value={{
-        wishlistIds,
-        wishlistCount: wishlistIds.size,
-        isInWishlist,
-        addItem,
-        removeItem,
-        toggleItem,
-        loading,
-        isGuestPromptOpen,
-        openGuestPrompt: () => setIsGuestPromptOpen(true),
-        closeGuestPrompt: () => setIsGuestPromptOpen(false),
-      }}
-    >
+    <WishlistContext.Provider value={contextValue}>
       {children}
 
       {/* Guest Prompt Modal for Logged-Out Users */}

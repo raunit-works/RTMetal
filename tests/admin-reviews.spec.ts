@@ -151,16 +151,62 @@ function createFakeServerDependencies(options: {
   reviewExists?: boolean;
   removeError?: boolean;
   deleteError?: boolean;
+  notificationLookupError?: boolean;
+  notificationDeleteError?: boolean;
+  linkedNotificationIds?: string[];
 }) {
   const calls = {
     removedPaths: [] as string[],
     deleted: false,
+    reviewDeleted: false,
+    notificationDeletedIds: [] as string[],
     signedPaths: [] as string[],
+    authCatalogQueries: [] as string[],
+    serviceCatalogQueries: [] as string[],
+    authReviewQueries: [] as string[],
+    serviceReviewQueries: [] as string[],
+    serviceClientRequested: 0,
+    authClientRequested: 0,
   };
 
-  const client = {
+  const createDeniedQuery = (table: string) => {
+    const error = { code: '42501', message: `permission denied for table ${table}` };
+    const builder: any = {
+      select() {
+        return builder;
+      },
+      eq() {
+        return builder;
+      },
+      order() {
+        return builder;
+      },
+      maybeSingle: async () => ({ data: null, error }),
+      then(resolve: (value: unknown) => unknown, reject: (error: unknown) => unknown) {
+        return Promise.resolve({ data: null, error }).then(resolve, reject);
+      },
+    };
+    return builder;
+  };
+
+  const createClient = (role: 'authenticated' | 'service_role') => ({
     from(table: string) {
+      const isCatalog = table === 'products' || table === 'categories';
+      const isReview = table === 'product_reviews' || table === 'product_review_images';
+
+      if (role === 'service_role' && isCatalog) {
+        calls.serviceCatalogQueries.push(table);
+        return createDeniedQuery(table);
+      }
+      if (role === 'authenticated' && isReview) {
+        calls.authReviewQueries.push(table);
+        return createDeniedQuery(table);
+      }
+      if (isCatalog) calls.authCatalogQueries.push(table);
+      if (isReview) calls.serviceReviewQueries.push(table);
+
       const filters: Record<string, string> = {};
+      let inValues: string[] = [];
       let operation = 'select';
       const builder: any = {
         select() {
@@ -170,25 +216,50 @@ function createFakeServerDependencies(options: {
           filters[key] = value;
           return builder;
         },
+        in(key: string, values: string[]) {
+          expect(key).toBe('id');
+          inValues = values;
+          return builder;
+        },
         order() {
           return builder;
         },
         maybeSingle() {
+          if (table === 'products') {
+            return Promise.resolve({
+              data: {
+                id: filters.id ?? 'product-row',
+                name: 'Brass Wall Piece',
+                slug: 'brass-wall-piece',
+                category_id: 'category-row',
+              },
+              error: null,
+            });
+          }
+          if (table === 'categories') {
+            return Promise.resolve({
+              data: {
+                id: filters.id ?? 'category-row',
+                name: 'Wall Decor',
+                main_section: 'home_decor',
+              },
+              error: null,
+            });
+          }
           if (table !== 'product_reviews') return Promise.resolve({ data: null, error: null });
           if (options.reviewExists === false) return Promise.resolve({ data: null, error: null });
           return Promise.resolve({
             data: {
               id: filters.id ?? REVIEW_ID,
+              product_id: 'product-row',
               created_at: '2026-11-20T10:00:00.000Z',
+              updated_at: '2026-11-21T10:00:00.000Z',
               customer_name: 'Asha Mehta',
+              rating: 5,
+              content: 'The brass finish looks excellent.',
+              status: 'published',
               product_name_snapshot: 'Brass Wall Piece',
-              products: [
-                {
-                  name: 'Brass Wall Piece',
-                  slug: 'brass-wall-piece',
-                  categories: [{ name: 'Wall Decor', main_section: 'home_decor' }],
-                },
-              ],
+              product_slug_snapshot: 'brass-wall-piece',
             },
             error: null,
           });
@@ -199,9 +270,33 @@ function createFakeServerDependencies(options: {
         },
         then(resolve: (value: unknown) => unknown, reject: (error: unknown) => unknown) {
           if (operation === 'delete') {
-            if (!options.deleteError) calls.deleted = true;
+            if (table === 'admin_notifications') {
+              if (options.notificationDeleteError) {
+                return Promise.resolve({
+                  error: { code: 'XX000', message: 'notification delete failed' },
+                }).then(resolve, reject);
+              }
+              calls.notificationDeletedIds.push(...inValues);
+              return Promise.resolve({ error: null }).then(resolve, reject);
+            }
+            if (options.deleteError) {
+              return Promise.resolve({ error: { message: 'delete failed' } }).then(resolve, reject);
+            }
+            calls.deleted = true;
+            calls.reviewDeleted = true;
+            return Promise.resolve({ error: null }).then(resolve, reject);
+          }
+          if (table === 'admin_notifications') {
+            if (options.notificationLookupError) {
+              return Promise.resolve({
+                data: null,
+                error: { code: 'XX000', message: 'notification lookup failed' },
+              }).then(resolve, reject);
+            }
+            const ids = options.linkedNotificationIds ?? [];
             return Promise.resolve({
-              error: options.deleteError ? { message: 'delete failed' } : null,
+              data: ids.map((id) => ({ id })),
+              error: null,
             }).then(resolve, reject);
           }
           if (table === 'product_review_images') {
@@ -234,14 +329,23 @@ function createFakeServerDependencies(options: {
         };
       },
     },
-  };
+  });
 
+  const serviceClient = createClient('service_role');
+  const authClient = createClient('authenticated');
   const dependencies = {
     verifyAdmin: async () => ({
       isAdmin: options.isAdmin !== false,
       userId: options.isAdmin === false ? null : 'admin-user',
     }),
-    getClient: () => client as never,
+    getClient: () => {
+      calls.serviceClientRequested += 1;
+      return serviceClient as never;
+    },
+    getAuthClient: async () => {
+      calls.authClientRequested += 1;
+      return authClient as never;
+    },
   } as AdminReviewServerDependencies;
 
   return { dependencies, calls };
@@ -276,6 +380,18 @@ test.describe('admin review management server contracts', () => {
     expect(crossOrigin.calls.deleted).toBe(false);
   });
 
+  test('rejects non-admin detail requests before requesting privileged clients', async () => {
+    const { dependencies, calls } = createFakeServerDependencies({ isAdmin: false });
+    const response = await handleAdminReviewDetailRequest(
+      new Request(`https://admin.test/api/admin/reviews/detail?reviewId=${REVIEW_ID}`),
+      dependencies
+    );
+
+    expect(response.status).toBe(403);
+    expect(calls.serviceClientRequested).toBe(0);
+    expect(calls.authClientRequested).toBe(0);
+  });
+
   test('deletes stored photos before the review row', async () => {
     const { dependencies, calls } = createFakeServerDependencies({});
     const response = await handleAdminReviewDeleteRequest(deleteRequest(), dependencies);
@@ -293,6 +409,94 @@ test.describe('admin review management server contracts', () => {
     expect(calls.deleted).toBe(false);
   });
 
+  test('deletes the review and its linked notifications on success', async () => {
+    const { dependencies, calls } = createFakeServerDependencies({
+      linkedNotificationIds: ['notification-1', 'notification-2'],
+    });
+    const response = await handleAdminReviewDeleteRequest(deleteRequest(), dependencies);
+
+    expect(response.status).toBe(200);
+    expect(calls.removedPaths).toEqual([`${REVIEW_ID}/photo.jpg`]);
+    expect(calls.reviewDeleted).toBe(true);
+    expect(calls.notificationDeletedIds).toEqual(['notification-1', 'notification-2']);
+  });
+
+  test('aborts before deleting photos or the review when notification lookup fails', async () => {
+    const { dependencies, calls } = createFakeServerDependencies({
+      linkedNotificationIds: ['notification-1'],
+      notificationLookupError: true,
+    });
+    const response = await handleAdminReviewDeleteRequest(deleteRequest(), dependencies);
+
+    expect(response.status).toBe(503);
+    expect(calls.removedPaths).toEqual([]);
+    expect(calls.reviewDeleted).toBe(false);
+    expect(calls.notificationDeletedIds).toEqual([]);
+  });
+
+  test('preserves notifications when review deletion fails', async () => {
+    const { dependencies, calls } = createFakeServerDependencies({
+      linkedNotificationIds: ['notification-1'],
+      deleteError: true,
+    });
+    const response = await handleAdminReviewDeleteRequest(deleteRequest(), dependencies);
+
+    expect(response.status).toBe(500);
+    expect(calls.reviewDeleted).toBe(false);
+    expect(calls.notificationDeletedIds).toEqual([]);
+  });
+
+  test('reports partial cleanup when notification deletion fails after review deletion', async () => {
+    const { dependencies, calls } = createFakeServerDependencies({
+      linkedNotificationIds: ['notification-1'],
+      notificationDeleteError: true,
+    });
+    const response = await handleAdminReviewDeleteRequest(deleteRequest(), dependencies);
+
+    expect(response.status).toBe(502);
+    const payload = (await response.json()) as {
+      deleted?: boolean;
+      partialCleanup?: boolean;
+      message?: string;
+    };
+    expect(payload.deleted).toBe(true);
+    expect(payload.partialCleanup).toBe(true);
+    expect(payload.message).toContain('admin notifications panel');
+    expect(calls.reviewDeleted).toBe(true);
+    expect(calls.notificationDeletedIds).toEqual([]);
+  });
+
+  test('deletes the review without notification work when none are linked', async () => {
+    const { dependencies, calls } = createFakeServerDependencies({ linkedNotificationIds: [] });
+    const response = await handleAdminReviewDeleteRequest(deleteRequest(), dependencies);
+
+    expect(response.status).toBe(200);
+    expect(calls.reviewDeleted).toBe(true);
+    expect(calls.notificationDeletedIds).toEqual([]);
+  });
+
+  test('only deletes notifications linked to the review, preserving unrelated ones', async () => {
+    const linked = ['notification-1', 'notification-3'];
+    const { dependencies, calls } = createFakeServerDependencies({
+      linkedNotificationIds: linked,
+    });
+    const response = await handleAdminReviewDeleteRequest(deleteRequest(), dependencies);
+
+    expect(response.status).toBe(200);
+    expect(calls.notificationDeletedIds).toEqual(linked);
+    expect(calls.notificationDeletedIds).not.toContain('notification-unrelated');
+  });
+
+  test('denies non-admin deletion without requesting privileged clients', async () => {
+    const { dependencies, calls } = createFakeServerDependencies({ isAdmin: false });
+    const response = await handleAdminReviewDeleteRequest(deleteRequest(), dependencies);
+
+    expect(response.status).toBe(403);
+    expect(calls.serviceClientRequested).toBe(0);
+    expect(calls.reviewDeleted).toBe(false);
+    expect(calls.notificationDeletedIds).toEqual([]);
+  });
+
   test('returns short-lived signed photo URLs without exposing storage paths', async () => {
     const { dependencies, calls } = createFakeServerDependencies({});
     const response = await handleAdminReviewDetailRequest(
@@ -302,10 +506,39 @@ test.describe('admin review management server contracts', () => {
 
     expect(response.status).toBe(200);
     expect(response.headers.get('cache-control')).toBe('no-store');
-    const payload = (await response.json()) as { review: { photos: Array<{ url: string }> } };
+    const payload = (await response.json()) as {
+      review: {
+        productName: string;
+        division: string | null;
+        categoryName: string | null;
+        content: string;
+        rating: number;
+        photos: Array<{ url: string }>;
+      };
+    };
+    expect(payload.review.productName).toBe('Brass Wall Piece');
+    expect(payload.review.division).toBe('home_decor');
+    expect(payload.review.categoryName).toBe('Wall Decor');
+    expect(payload.review.content).toBe('The brass finish looks excellent.');
+    expect(payload.review.rating).toBe(5);
     expect(payload.review.photos[0]?.url).toBe('https://signed.test/photo.jpg');
     expect(calls.signedPaths).toEqual([`${REVIEW_ID}/photo.jpg`]);
     expect(JSON.stringify(payload)).not.toContain('storage_path');
+  });
+
+  test('uses authenticated catalogue reads and service-role review reads under QA privileges', async () => {
+    const { dependencies, calls } = createFakeServerDependencies({});
+
+    const response = await handleAdminReviewDetailRequest(
+      new Request(`https://admin.test/api/admin/reviews/detail?reviewId=${REVIEW_ID}`),
+      dependencies
+    );
+
+    expect(response.status).toBe(200);
+    expect(calls.authCatalogQueries).toEqual(['products', 'categories']);
+    expect(calls.serviceCatalogQueries).toEqual([]);
+    expect(calls.serviceReviewQueries).toEqual(['product_reviews', 'product_review_images']);
+    expect(calls.authReviewQueries).toEqual([]);
   });
 
   test('returns 404 for missing review and 500 for detail query failures', async () => {
@@ -316,7 +549,6 @@ test.describe('admin review management server contracts', () => {
           eq: () => ({ maybeSingle: async () => ({ data: null, error: null }) }),
         }),
       }),
-      storage: { from: () => ({ createSignedUrl: async () => ({ data: null, error: null }) }) },
     }) as any;
     const missingResponse = await handleAdminReviewDetailRequest(
       new Request(`https://admin.test/api/admin/reviews/detail?reviewId=${REVIEW_ID}`),
@@ -331,13 +563,22 @@ test.describe('admin review management server contracts', () => {
           eq: () => ({ maybeSingle: async () => ({ data: null, error: { code: 'XX000', message: 'boom' } }) }),
         }),
       }),
-      storage: { from: () => ({ createSignedUrl: async () => ({ data: null, error: null }) }) },
     }) as any;
     const failedResponse = await handleAdminReviewDetailRequest(
       new Request(`https://admin.test/api/admin/reviews/detail?reviewId=${REVIEW_ID}`),
       failed.dependencies
     );
     expect(failedResponse.status).toBe(500);
+
+    const unavailable = createFakeServerDependencies({});
+    unavailable.dependencies.getClient = () => {
+      throw new Error('SERVICE_UNAVAILABLE: Supabase service configuration is not available.');
+    };
+    const unavailableResponse = await handleAdminReviewDetailRequest(
+      new Request(`https://admin.test/api/admin/reviews/detail?reviewId=${REVIEW_ID}`),
+      unavailable.dependencies
+    );
+    expect(unavailableResponse.status).toBe(503);
   });
 });
 

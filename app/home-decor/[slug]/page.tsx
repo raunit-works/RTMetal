@@ -22,11 +22,10 @@ import {
   VariantWhatsAppButton,
 } from '@/components/products/product-variant-enquiry';
 import {
-  getPublicProductBySlugAsync,
-  getPublicProductWithCategoriesAsync,
   getRelatedProductsForCategoryAsync,
   getProductsForSectionAsync,
 } from '@/lib/data-access';
+import { getPublicProductWithCategoriesCached } from '@/lib/data-access-cached';
 import { isCategoryInSection } from '@/lib/category-hierarchy';
 import { getProductRatingDisplay } from '@/lib/catalog/product-rating';
 import { getSiteUrlForPath } from '@/lib/site-url';
@@ -40,7 +39,7 @@ interface ProductDetailPageProps {
 
 export async function generateMetadata({ params }: ProductDetailPageProps): Promise<Metadata> {
   const { slug } = await params;
-  const product = await getPublicProductBySlugAsync(slug);
+  const { product } = await getPublicProductWithCategoriesCached(slug);
 
   if (!product) {
     return {
@@ -74,7 +73,7 @@ export async function generateMetadata({ params }: ProductDetailPageProps): Prom
 
 export default async function ProductDetailPage({ params }: ProductDetailPageProps) {
   const { slug } = await params;
-  const { product, categories } = await getPublicProductWithCategoriesAsync(slug);
+  const { product, categories } = await getPublicProductWithCategoriesCached(slug);
 
   if (!product) {
     notFound();
@@ -117,7 +116,7 @@ export default async function ProductDetailPage({ params }: ProductDetailPagePro
   return (
     <>
       {/* Header Banner */}
-      <section className="relative overflow-hidden bg-ink pt-32 text-white sm:pt-40">
+      <section className="relative overflow-hidden bg-ink pt-[92px] text-white sm:pt-[101px]">
         <div className="pointer-events-none absolute inset-0 opacity-20">
         <Image
           src={product.image}
@@ -129,9 +128,9 @@ export default async function ProductDetailPage({ params }: ProductDetailPagePro
         </div>
         <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-ink via-ink/80 to-ink/40" />
 
-        <div className="relative mx-auto max-w-7xl px-5 pb-12 lg:px-10">
+        <div className="relative mx-auto max-w-7xl px-5 pb-[14px] lg:px-10">
           <Reveal>
-            <div className="mb-6 flex items-center gap-2 text-xs font-medium uppercase tracking-ultra text-white/70">
+            <div className="flex items-center gap-2 text-xs font-medium uppercase tracking-ultra text-white/70">
               <Link href="/" className="hover:text-gold transition-colors">
                 Home
               </Link>

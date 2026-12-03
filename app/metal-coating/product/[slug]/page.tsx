@@ -1,10 +1,8 @@
 import type { Metadata } from 'next';
 import { notFound, redirect } from 'next/navigation';
 import { ProductDetailView } from '@/components/products/product-detail-view';
-import {
-  getPublicProductWithCategoriesAsync,
-  getRelatedProductsForCategoryAsync,
-} from '@/lib/data-access';
+import { getRelatedProductsForCategoryAsync } from '@/lib/data-access';
+import { getPublicProductWithCategoriesCached } from '@/lib/data-access-cached';
 import { isCategoryInSection } from '@/lib/category-hierarchy';
 import { getSiteUrlForPath } from '@/lib/site-url';
 
@@ -16,7 +14,7 @@ export async function generateMetadata({
   params: Promise<{ slug: string }>;
 }): Promise<Metadata> {
   const { slug } = await params;
-  const { product, categories } = await getPublicProductWithCategoriesAsync(slug);
+  const { product, categories } = await getPublicProductWithCategoriesCached(slug);
 
   if (!product) {
     return {
@@ -63,7 +61,7 @@ export default async function MetalProductDetailPage({
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
-  const { product, categories } = await getPublicProductWithCategoriesAsync(slug);
+  const { product, categories } = await getPublicProductWithCategoriesCached(slug);
 
   if (!product) {
     notFound();

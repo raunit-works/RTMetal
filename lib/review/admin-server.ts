@@ -1,3 +1,4 @@
+import { createSupabaseServerClient } from '@/lib/supabase/server';
 import { getSupabaseServiceClient } from '@/lib/supabase/service';
 import { verifyAdminAccess } from '@/lib/supabase/admin';
 import type { MainSection } from '@/lib/types';
@@ -9,7 +10,8 @@ import {
   type AdminReviewPhotoView,
 } from './admin-view';
 
-type AdminSupabaseClient = ReturnType<typeof getSupabaseServiceClient>;
+type AdminServiceClient = ReturnType<typeof getSupabaseServiceClient>;
+type AdminAuthClient = Awaited<ReturnType<typeof createSupabaseServerClient>>;
 
 export interface AdminIdentity {
   isAdmin: boolean;
@@ -18,7 +20,8 @@ export interface AdminIdentity {
 
 export interface AdminReviewServerDependencies {
   verifyAdmin: () => Promise<AdminIdentity>;
-  getClient: () => AdminSupabaseClient;
+  getClient: () => AdminServiceClient;
+  getAuthClient: () => Promise<AdminAuthClient>;
 }
 
 interface StorageEntry {
@@ -65,6 +68,31 @@ function readNumber(value: unknown, fallback = 0): number {
   return Number.isFinite(parsed) ? parsed : fallback;
 }
 
+function redactLogValue(value: unknown): string {
+  return typeof value === 'string'
+    ? value
+        .replace(/[\u0000-\u001F\u007F]+/g, ' ')
+        .replace(/\bhttps?:\/\/[^\s]+/gi, '[redacted-url]')
+        .replace(/\beyJ[A-Za-z0-9_-]*\.[A-Za-z0-9_-]*\.[A-Za-z0-9_-]*\b/g, '[redacted-token]')
+        .replace(/\b(?:sb_secret|sb_publishable|service_role|apikey|authorization|bearer)\b[^\s]*/gi, '[redacted-secret]')
+        .replace(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi, '[redacted-email]')
+        .replace(/\b(?:\+?\d[\d\s-]{7,}\d)\b/g, '[redacted-number]')
+        .replace(/\b[A-Za-z0-9_-]{32,}\b/g, '[redacted-token]')
+        .trim()
+        .slice(0, 300)
+    : '';
+}
+
+function getSanitizedError(error: unknown) {
+  const details = error as { code?: unknown; message?: unknown; details?: unknown; hint?: unknown } | null;
+  return {
+    code: redactLogValue(details?.code).slice(0, 40),
+    message: redactLogValue(details?.message),
+    details: redactLogValue(details?.details),
+    hint: redactLogValue(details?.hint),
+  };
+}
+
 async function requireAdmin(
   dependencies: AdminReviewServerDependencies
 ): Promise<AdminIdentity | Response> {
@@ -96,8 +124,21 @@ export async function handleAdminReviewDetailRequest(
     return jsonResponse(400, { message: 'Invalid review identifier.' });
   }
 
-  const client = dependencies.getClient();
-  const { data: review, error: reviewError } = await client
+  let serviceClient: AdminServiceClient;
+  try {
+    serviceClient = dependencies.getClient();
+  } catch {
+    return jsonResponse(503, { message: 'Review service is not configured.' });
+  }
+
+  let authClient: AdminAuthClient;
+  try {
+    authClient = await dependencies.getAuthClient();
+  } catch {
+    return jsonResponse(503, { message: 'Review service is not configured.' });
+  }
+
+  const { data: review, error: reviewError } = await serviceClient
     .from('product_reviews')
     .select(
       [
@@ -111,33 +152,79 @@ export async function handleAdminReviewDetailRequest(
         'updated_at',
         'product_name_snapshot',
         'product_slug_snapshot',
-        'products(id, name, slug, categories(id, name, main_section))',
       ].join(', ')
     )
     .eq('id', reviewId)
     .maybeSingle();
 
   if (reviewError) {
-    const code = String((reviewError as { code?: string })?.code ?? '');
+    const sanitized = getSanitizedError(reviewError);
+    const code = sanitized.code;
     if (code === 'PGRST205' || code === '42P01' || code === '42883') {
       return jsonResponse(503, { message: 'Review database migrations are not applied.' });
     }
-    console.error('[admin-review-detail] review query failed', { reviewId, code });
+    console.error('[admin-review-detail] review query failed', {
+      reviewId,
+      code,
+      message: sanitized.message,
+      details: sanitized.details,
+      hint: sanitized.hint,
+    });
     return jsonResponse(500, { message: 'Could not load the review.' });
   }
   if (!review) return jsonResponse(404, { message: 'Review not found.' });
 
   const reviewRow = review as unknown as Record<string, unknown>;
-  const productsValue = reviewRow.products;
-  const productRecord = Array.isArray(productsValue) ? productsValue[0] : productsValue;
-  const product = productRecord as Record<string, unknown> | null | undefined;
-  const categoryValue = product?.categories;
-  const category = (Array.isArray(categoryValue) ? categoryValue[0] : categoryValue) as
-    | Record<string, unknown>
-    | null
-    | undefined;
+  let product: Record<string, unknown> | null = null;
+  let category: Record<string, unknown> | null = null;
+  const productId = readString(reviewRow.product_id);
 
-  const { data: imageRows, error: imageError } = await client
+  if (productId) {
+    const { data: productRow, error: productError } = await authClient
+      .from('products')
+      .select('id, name, slug, category_id')
+      .eq('id', productId)
+      .maybeSingle();
+
+    if (productError) {
+      const sanitized = getSanitizedError(productError);
+      console.error('[admin-review-detail] product query failed', {
+        reviewId,
+        code: sanitized.code,
+        message: sanitized.message,
+        details: sanitized.details,
+        hint: sanitized.hint,
+      });
+      return jsonResponse(500, { message: 'Could not load the review product.' });
+    }
+
+    product = (productRow as unknown as Record<string, unknown> | null) ?? null;
+    const categoryId = readString(product?.category_id);
+
+    if (categoryId) {
+      const { data: categoryRow, error: categoryError } = await authClient
+        .from('categories')
+        .select('id, name, main_section')
+        .eq('id', categoryId)
+        .maybeSingle();
+
+      if (categoryError) {
+        const sanitized = getSanitizedError(categoryError);
+        console.error('[admin-review-detail] category query failed', {
+          reviewId,
+          code: sanitized.code,
+          message: sanitized.message,
+          details: sanitized.details,
+          hint: sanitized.hint,
+        });
+        return jsonResponse(500, { message: 'Could not load the review category.' });
+      }
+
+      category = (categoryRow as unknown as Record<string, unknown> | null) ?? null;
+    }
+  }
+
+  const { data: imageRows, error: imageError } = await serviceClient
     .from('product_review_images')
     .select('id, storage_path, sort_order')
     .eq('review_id', reviewId)
@@ -145,7 +232,14 @@ export async function handleAdminReviewDetailRequest(
     .order('id', { ascending: true });
 
   if (imageError) {
-    console.error('[admin-review-detail] photo query failed', { reviewId, code: String((imageError as { code?: string })?.code ?? '') });
+    const sanitized = getSanitizedError(imageError);
+    console.error('[admin-review-detail] photo query failed', {
+      reviewId,
+      code: sanitized.code,
+      message: sanitized.message,
+      details: sanitized.details,
+      hint: sanitized.hint,
+    });
     return jsonResponse(500, { message: 'Could not load review photos.' });
   }
 
@@ -153,11 +247,19 @@ export async function handleAdminReviewDetailRequest(
   for (const row of imageRows ?? []) {
     const storagePath = readString(row.storage_path);
     if (!storagePath || !storagePath.startsWith(`${reviewId}/`)) continue;
-    const { data, error } = await client.storage
+    const { data, error } = await serviceClient.storage
       .from('review-photos')
       .createSignedUrl(storagePath, ADMIN_REVIEW_PHOTO_SIGN_SECONDS);
     if (error || !data?.signedUrl) {
-      console.error('[admin-review-detail] signed url failed', { reviewId, photoId: String(row.id), code: String((error as { code?: string })?.code ?? '') });
+      const sanitized = getSanitizedError(error);
+      console.error('[admin-review-detail] signed url failed', {
+        reviewId,
+        photoId: String(row.id),
+        code: sanitized.code,
+        message: sanitized.message,
+        details: sanitized.details,
+        hint: sanitized.hint,
+      });
       continue;
     }
     photos.push({
@@ -253,6 +355,33 @@ export async function handleAdminReviewDeleteRequest(
     if (storagePath.startsWith(`${reviewId}/`)) storagePaths.add(storagePath);
   }
 
+  // Capture notification IDs before any irreversible photo or review deletion.
+  // The foreign key uses ON DELETE SET NULL, so deleting the review row would
+  // nullify review_id and make the linked notifications unidentifiable. If the
+  // lookup fails we abort before touching photos or the review, leaving all
+  // existing data intact and allowing a clean retry.
+  let linkedNotificationIds: string[] = [];
+  if (review) {
+    const { data: linkedNotifications, error: notificationLookupError } = await client
+      .from('admin_notifications')
+      .select('id')
+      .eq('review_id', reviewId);
+    if (notificationLookupError) {
+      const sanitized = getSanitizedError(notificationLookupError);
+      console.error('[admin-review-delete] notification lookup failed', {
+        reviewId,
+        code: sanitized.code,
+        message: sanitized.message,
+      });
+      return jsonResponse(503, {
+        message:
+          'Linked notifications could not be read. The review and its photos were not deleted. Retry the deletion.',
+        partialCleanup: false,
+      });
+    }
+    linkedNotificationIds = (linkedNotifications ?? []).map((n) => n.id);
+  }
+
   if (storagePaths.size > 0) {
     const { error: removeError } = await client.storage
       .from('review-photos')
@@ -281,6 +410,33 @@ export async function handleAdminReviewDeleteRequest(
     });
   }
 
+  // Remove notifications linked to the successfully deleted review only.
+  // This is a non-atomic follow-up: photo storage and the review row are
+  // already gone at this point. If notification deletion fails, the foreign
+  // key has already nullified review_id for these rows, so retrying the review
+  // deletion cannot recover the association. The admin must remove the stale
+  // notifications from the admin notifications panel.
+  if (linkedNotificationIds.length > 0) {
+    const { error: notificationError } = await client
+      .from('admin_notifications')
+      .delete()
+      .in('id', linkedNotificationIds);
+    if (notificationError) {
+      const sanitized = getSanitizedError(notificationError);
+      console.error('[admin-review-delete] notification cleanup failed', {
+        reviewId,
+        code: sanitized.code,
+        message: sanitized.message,
+      });
+      return jsonResponse(502, {
+        deleted: true,
+        partialCleanup: true,
+        message:
+          'Review and its stored photos were deleted, but its linked notifications could not be removed. Delete the remaining notifications from the admin notifications panel.',
+      });
+    }
+  }
+
   return jsonResponse(200, {
     deleted: true,
     message: 'Review and its stored photos were permanently deleted.',
@@ -294,5 +450,6 @@ export function createAdminReviewServerHandlers() {
       return { isAdmin: result.isAdmin, userId: result.userId };
     },
     getClient: getSupabaseServiceClient,
+    getAuthClient: createSupabaseServerClient,
   } satisfies AdminReviewServerDependencies;
 }
