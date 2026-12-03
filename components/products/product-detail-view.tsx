@@ -56,7 +56,7 @@ export function ProductDetailView({ product, division, categoryName, relatedProd
   return (
     <ProductVariantProvider product={product} division={division} categoryName={categoryName}>
       {/* Header Banner */}
-      <section className="relative overflow-hidden bg-ink pt-32 text-white sm:pt-40">
+      <section className="relative overflow-hidden bg-ink pt-[102px] text-white sm:pt-[118px]">
         <div className="pointer-events-none absolute inset-0 opacity-20">
           <Image
             src={product.image}
@@ -69,7 +69,7 @@ export function ProductDetailView({ product, division, categoryName, relatedProd
         </div>
         <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-ink via-ink/80 to-ink/40" />
 
-        <div className="relative mx-auto max-w-7xl px-5 pb-12 lg:px-10">
+        <div className="relative mx-auto max-w-7xl px-5 pb-6 lg:px-10">
           <Reveal>
             <div className="mb-6 flex items-center gap-2 text-xs font-medium uppercase tracking-ultra text-white/70">
               <Link href="/" className="hover:text-gold transition-colors">
