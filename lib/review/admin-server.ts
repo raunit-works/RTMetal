@@ -355,6 +355,33 @@ export async function handleAdminReviewDeleteRequest(
     if (storagePath.startsWith(`${reviewId}/`)) storagePaths.add(storagePath);
   }
 
+  // Capture notification IDs before any irreversible photo or review deletion.
+  // The foreign key uses ON DELETE SET NULL, so deleting the review row would
+  // nullify review_id and make the linked notifications unidentifiable. If the
+  // lookup fails we abort before touching photos or the review, leaving all
+  // existing data intact and allowing a clean retry.
+  let linkedNotificationIds: string[] = [];
+  if (review) {
+    const { data: linkedNotifications, error: notificationLookupError } = await client
+      .from('admin_notifications')
+      .select('id')
+      .eq('review_id', reviewId);
+    if (notificationLookupError) {
+      const sanitized = getSanitizedError(notificationLookupError);
+      console.error('[admin-review-delete] notification lookup failed', {
+        reviewId,
+        code: sanitized.code,
+        message: sanitized.message,
+      });
+      return jsonResponse(503, {
+        message:
+          'Linked notifications could not be read. The review and its photos were not deleted. Retry the deletion.',
+        partialCleanup: false,
+      });
+    }
+    linkedNotificationIds = (linkedNotifications ?? []).map((n) => n.id);
+  }
+
   if (storagePaths.size > 0) {
     const { error: removeError } = await client.storage
       .from('review-photos')
@@ -375,15 +402,6 @@ export async function handleAdminReviewDeleteRequest(
     });
   }
 
-  // Capture notification IDs linked to this review before deletion.
-  // The foreign key uses ON DELETE SET NULL, so deleting the review row
-  // would nullify review_id and make the linked notifications unidentifiable.
-  const { data: linkedNotifications } = await client
-    .from('admin_notifications')
-    .select('id')
-    .eq('review_id', reviewId);
-  const linkedNotificationIds = (linkedNotifications ?? []).map((n) => n.id);
-
   const { error: deleteError } = await client.from('product_reviews').delete().eq('id', reviewId);
   if (deleteError) {
     return jsonResponse(500, {
@@ -393,15 +411,28 @@ export async function handleAdminReviewDeleteRequest(
   }
 
   // Remove notifications linked to the successfully deleted review only.
+  // This is a non-atomic follow-up: photo storage and the review row are
+  // already gone at this point. If notification deletion fails, the foreign
+  // key has already nullified review_id for these rows, so retrying the review
+  // deletion cannot recover the association. The admin must remove the stale
+  // notifications from the admin notifications panel.
   if (linkedNotificationIds.length > 0) {
     const { error: notificationError } = await client
       .from('admin_notifications')
       .delete()
       .in('id', linkedNotificationIds);
     if (notificationError) {
+      const sanitized = getSanitizedError(notificationError);
       console.error('[admin-review-delete] notification cleanup failed', {
         reviewId,
-        ...getSanitizedError(notificationError),
+        code: sanitized.code,
+        message: sanitized.message,
+      });
+      return jsonResponse(502, {
+        deleted: true,
+        partialCleanup: true,
+        message:
+          'Review and its stored photos were deleted, but its linked notifications could not be removed. Delete the remaining notifications from the admin notifications panel.',
       });
     }
   }

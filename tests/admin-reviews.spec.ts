@@ -151,10 +151,15 @@ function createFakeServerDependencies(options: {
   reviewExists?: boolean;
   removeError?: boolean;
   deleteError?: boolean;
+  notificationLookupError?: boolean;
+  notificationDeleteError?: boolean;
+  linkedNotificationIds?: string[];
 }) {
   const calls = {
     removedPaths: [] as string[],
     deleted: false,
+    reviewDeleted: false,
+    notificationDeletedIds: [] as string[],
     signedPaths: [] as string[],
     authCatalogQueries: [] as string[],
     serviceCatalogQueries: [] as string[],
@@ -201,6 +206,7 @@ function createFakeServerDependencies(options: {
       if (isReview) calls.serviceReviewQueries.push(table);
 
       const filters: Record<string, string> = {};
+      let inValues: string[] = [];
       let operation = 'select';
       const builder: any = {
         select() {
@@ -208,6 +214,11 @@ function createFakeServerDependencies(options: {
         },
         eq(key: string, value: string) {
           filters[key] = value;
+          return builder;
+        },
+        in(key: string, values: string[]) {
+          expect(key).toBe('id');
+          inValues = values;
           return builder;
         },
         order() {
@@ -259,9 +270,33 @@ function createFakeServerDependencies(options: {
         },
         then(resolve: (value: unknown) => unknown, reject: (error: unknown) => unknown) {
           if (operation === 'delete') {
-            if (!options.deleteError) calls.deleted = true;
+            if (table === 'admin_notifications') {
+              if (options.notificationDeleteError) {
+                return Promise.resolve({
+                  error: { code: 'XX000', message: 'notification delete failed' },
+                }).then(resolve, reject);
+              }
+              calls.notificationDeletedIds.push(...inValues);
+              return Promise.resolve({ error: null }).then(resolve, reject);
+            }
+            if (options.deleteError) {
+              return Promise.resolve({ error: { message: 'delete failed' } }).then(resolve, reject);
+            }
+            calls.deleted = true;
+            calls.reviewDeleted = true;
+            return Promise.resolve({ error: null }).then(resolve, reject);
+          }
+          if (table === 'admin_notifications') {
+            if (options.notificationLookupError) {
+              return Promise.resolve({
+                data: null,
+                error: { code: 'XX000', message: 'notification lookup failed' },
+              }).then(resolve, reject);
+            }
+            const ids = options.linkedNotificationIds ?? [];
             return Promise.resolve({
-              error: options.deleteError ? { message: 'delete failed' } : null,
+              data: ids.map((id) => ({ id })),
+              error: null,
             }).then(resolve, reject);
           }
           if (table === 'product_review_images') {
@@ -372,6 +407,94 @@ test.describe('admin review management server contracts', () => {
 
     expect(response.status).toBe(502);
     expect(calls.deleted).toBe(false);
+  });
+
+  test('deletes the review and its linked notifications on success', async () => {
+    const { dependencies, calls } = createFakeServerDependencies({
+      linkedNotificationIds: ['notification-1', 'notification-2'],
+    });
+    const response = await handleAdminReviewDeleteRequest(deleteRequest(), dependencies);
+
+    expect(response.status).toBe(200);
+    expect(calls.removedPaths).toEqual([`${REVIEW_ID}/photo.jpg`]);
+    expect(calls.reviewDeleted).toBe(true);
+    expect(calls.notificationDeletedIds).toEqual(['notification-1', 'notification-2']);
+  });
+
+  test('aborts before deleting photos or the review when notification lookup fails', async () => {
+    const { dependencies, calls } = createFakeServerDependencies({
+      linkedNotificationIds: ['notification-1'],
+      notificationLookupError: true,
+    });
+    const response = await handleAdminReviewDeleteRequest(deleteRequest(), dependencies);
+
+    expect(response.status).toBe(503);
+    expect(calls.removedPaths).toEqual([]);
+    expect(calls.reviewDeleted).toBe(false);
+    expect(calls.notificationDeletedIds).toEqual([]);
+  });
+
+  test('preserves notifications when review deletion fails', async () => {
+    const { dependencies, calls } = createFakeServerDependencies({
+      linkedNotificationIds: ['notification-1'],
+      deleteError: true,
+    });
+    const response = await handleAdminReviewDeleteRequest(deleteRequest(), dependencies);
+
+    expect(response.status).toBe(500);
+    expect(calls.reviewDeleted).toBe(false);
+    expect(calls.notificationDeletedIds).toEqual([]);
+  });
+
+  test('reports partial cleanup when notification deletion fails after review deletion', async () => {
+    const { dependencies, calls } = createFakeServerDependencies({
+      linkedNotificationIds: ['notification-1'],
+      notificationDeleteError: true,
+    });
+    const response = await handleAdminReviewDeleteRequest(deleteRequest(), dependencies);
+
+    expect(response.status).toBe(502);
+    const payload = (await response.json()) as {
+      deleted?: boolean;
+      partialCleanup?: boolean;
+      message?: string;
+    };
+    expect(payload.deleted).toBe(true);
+    expect(payload.partialCleanup).toBe(true);
+    expect(payload.message).toContain('admin notifications panel');
+    expect(calls.reviewDeleted).toBe(true);
+    expect(calls.notificationDeletedIds).toEqual([]);
+  });
+
+  test('deletes the review without notification work when none are linked', async () => {
+    const { dependencies, calls } = createFakeServerDependencies({ linkedNotificationIds: [] });
+    const response = await handleAdminReviewDeleteRequest(deleteRequest(), dependencies);
+
+    expect(response.status).toBe(200);
+    expect(calls.reviewDeleted).toBe(true);
+    expect(calls.notificationDeletedIds).toEqual([]);
+  });
+
+  test('only deletes notifications linked to the review, preserving unrelated ones', async () => {
+    const linked = ['notification-1', 'notification-3'];
+    const { dependencies, calls } = createFakeServerDependencies({
+      linkedNotificationIds: linked,
+    });
+    const response = await handleAdminReviewDeleteRequest(deleteRequest(), dependencies);
+
+    expect(response.status).toBe(200);
+    expect(calls.notificationDeletedIds).toEqual(linked);
+    expect(calls.notificationDeletedIds).not.toContain('notification-unrelated');
+  });
+
+  test('denies non-admin deletion without requesting privileged clients', async () => {
+    const { dependencies, calls } = createFakeServerDependencies({ isAdmin: false });
+    const response = await handleAdminReviewDeleteRequest(deleteRequest(), dependencies);
+
+    expect(response.status).toBe(403);
+    expect(calls.serviceClientRequested).toBe(0);
+    expect(calls.reviewDeleted).toBe(false);
+    expect(calls.notificationDeletedIds).toEqual([]);
   });
 
   test('returns short-lived signed photo URLs without exposing storage paths', async () => {
