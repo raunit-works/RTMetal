@@ -427,19 +427,22 @@ export function ReviewForm({
     const controller = new AbortController();
     abortRef.current = controller;
 
+    const request = {
+      productId,
+      rating: rating as number,
+      content: content.trim(),
+      customerName: customerName.trim(),
+      submissionKey: ensureSubmissionKey(),
+      photos: photosRef.current.map((photo) => photo.file),
+    };
+
     try {
-      const response = await api.submitReview(
-        {
-          productId,
-          rating: rating as number,
-          content: content.trim(),
-          customerName: customerName.trim(),
-          submissionKey: ensureSubmissionKey(),
-          photos: photosRef.current.map((photo) => photo.file),
-        },
-        controller.signal
-      );
-      await onSuccess(response.duplicate);
+      const response = await api.submitReview(request, controller.signal);
+      try {
+        await onSuccess(response.duplicate);
+      } catch {
+        // The review is already committed; refresh failure must not surface as a submission failure.
+      }
       releasePhotos(photosRef.current);
       photosRef.current = [];
       setRating(null);
@@ -452,6 +455,55 @@ export function ReviewForm({
       attemptPayloadRef.current = '';
       indeterminateRef.current = false;
     } catch (error) {
+      const canAutoReconcile =
+        !(error instanceof ReviewApiError) &&
+        !(error instanceof DOMException && error.name === 'AbortError');
+
+      if (canAutoReconcile) {
+        indeterminateRef.current = true;
+        try {
+          const reconciled = await api.submitReview(request);
+          try {
+            await onSuccess(reconciled.duplicate);
+          } catch {
+            // The review is already committed; refresh failure must not surface as a submission failure.
+          }
+          releasePhotos(photosRef.current);
+          photosRef.current = [];
+          setRating(null);
+          setCustomerName('');
+          setContent('');
+          setPhotos([]);
+          setFieldErrors({});
+          setSubmitError(null);
+          submissionKeyRef.current = '';
+          attemptPayloadRef.current = '';
+          indeterminateRef.current = false;
+          return;
+        } catch (reconcileError) {
+          const state = describeSubmitError(reconcileError);
+          setSubmitError({
+            ...state,
+            canRetry: true,
+            locked: true,
+            message:
+              state.message === 'Your connection interrupted the submission. Retry safely with the same details.'
+                ? state.message
+                : 'Your submission could not be confirmed. Keep these details and retry safely.',
+          });
+          indeterminateRef.current = true;
+          if (reconcileError instanceof ReviewApiError && reconcileError.errors.length > 0) {
+            const nextErrors: ReviewFormErrors = {};
+            reconcileError.errors.forEach((item) => {
+              if (['rating', 'customerName', 'content', 'photos'].includes(item.field)) {
+                nextErrors[item.field as keyof ReviewFormErrors] = item.message;
+              }
+            });
+            setFieldErrors(nextErrors);
+          }
+          return;
+        }
+      }
       const state = describeSubmitError(error);
       setSubmitError(state);
       indeterminateRef.current = state.locked;

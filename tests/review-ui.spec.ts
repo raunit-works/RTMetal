@@ -808,6 +808,43 @@ test('dismissal during an active submission is blocked and preserves state acros
   expect(isHighEntropySubmissionKey(capturedKey)).toBe(true);
 });
 
+test('connection interruption auto-reconciles with the same submission key', async ({ page }) => {
+  const keys: string[] = [];
+  const bodies: string[] = [];
+  let postCount = 0;
+
+  await installGetRoute(page, (route) => fulfillJson(route, 200, buildGetData([])));
+  await installPostRoute(page, async (route, key) => {
+    postCount += 1;
+    keys.push(key);
+    bodies.push((route.request().postDataBuffer() ?? Buffer.alloc(0)).toString('utf8'));
+    if (postCount === 1) {
+      await route.abort('failed');
+      return;
+    }
+    await fulfillJson(route, 200, {
+      success: true,
+      duplicate: postCount > 1,
+      message: 'Review submitted successfully.',
+      data: { review: makeReview() },
+    });
+  });
+
+  await page.goto(HARNESS_PATH);
+  await openForm(page, 'metal-product-shell');
+  await fillValidForm(page);
+  await page.getByTestId('review-submit').click();
+
+  await expect(page.getByTestId('reviews-notice')).toContainText('already submitted');
+  await expect(page.getByTestId('review-form-modal')).toHaveCount(0);
+  expect(postCount).toBe(2);
+  expect(keys).toHaveLength(2);
+  expect(keys[1]).toBe(keys[0]);
+  const normalizeBody = (value: string) => value.replace(/------WebKitFormBoundary[^\r\n]+/g, '----BOUNDARY');
+  expect(normalizeBody(bodies[1])).toBe(normalizeBody(bodies[0]));
+  expect(isHighEntropySubmissionKey(keys[0])).toBe(true);
+});
+
 test('uncertain outcome blocks dismissal and keeps the retry key and photos', async ({ page }) => {
   const keys: string[] = [];
 
