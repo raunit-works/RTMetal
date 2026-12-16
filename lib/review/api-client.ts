@@ -152,8 +152,21 @@ export async function submitReview(
   });
   const body = (await readBody(response)) as unknown as ErrorBody & SubmitReviewResponse;
 
-  if (!response.ok || !body.success || !body.data?.review) {
+  if (!response.ok) {
     throw errorFromResponse(response, body);
+  }
+
+  if (!body.success || !body.data?.review) {
+    throw new ReviewApiError(
+      'Review submission status could not be confirmed. Keep these details and retry safely.',
+      {
+        status: response.status,
+        code: body.code ?? 'SUBMISSION_STATUS_UNKNOWN',
+        retryAfter: parseRetryAfter(response, body),
+        submissionId: body.submissionId,
+        errors: body.errors,
+      }
+    );
   }
 
   return body;
