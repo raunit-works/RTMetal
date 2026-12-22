@@ -83,24 +83,32 @@ export function Hero() {
           </div>
         </div>
 
-        {/* Mobile (<768px): stacked images, both visible, normal flow */}
-        <div className="md:hidden w-full">
-          <div className="relative h-[34vh] min-h-[210px] w-full">
+        {/* Mobile (<768px): full-height composition covering all hero content */}
+        <div className="md:hidden absolute inset-0" aria-hidden="true">
+          <div className="absolute inset-x-0 top-0 h-[calc(46%+56px)] min-h-[260px]">
             <Image
               fill
               src={TEMP_HERO_COATING_IMAGE}
               alt="Professional metal coating process in workshop"
               sizes="100vw"
-              className="object-cover object-position-center"
+              priority
+              fetchPriority="high"
+              className="object-cover object-[center_38%]"
             />
           </div>
-          <div className="relative h-[34vh] min-h-[210px] w-full">
+          <div
+            className="absolute inset-x-0 bottom-0 top-[calc(46%-56px)]"
+            style={{
+              maskImage: 'linear-gradient(to bottom, transparent 0px, #000 96px, #000 100%)',
+              WebkitMaskImage: 'linear-gradient(to bottom, transparent 0px, #000 96px, #000 100%)',
+            }}
+          >
             <Image
               fill
               src={TEMP_HERO_DECOR_IMAGE}
               alt="Premium brass architectural interior with metal accents"
               sizes="100vw"
-              className="object-cover object-position-center"
+              className="object-cover object-[center_55%]"
             />
           </div>
         </div>
@@ -159,12 +167,12 @@ export function Hero() {
           initial={initial}
           animate={variant}
           transition={{ duration: 0.9, ease: [0.22, 1, 0.36, 1], delay: 0.35 }}
-          className="mt-10 flex flex-wrap items-center justify-center gap-4"
+          className="mt-10 flex w-full flex-col items-stretch justify-center gap-4 sm:w-auto sm:flex-row sm:items-center"
         >
           <Button
             asChild
             size="lg"
-            className="rounded-full bg-[#c9a96e] px-8 py-3.5 text-[#0e0c0a] font-semibold hover:bg-[#b5935c] transition-colors duration-300 shadow-sm"
+            className="w-full rounded-full bg-[#c9a96e] px-8 py-3.5 text-[#0e0c0a] font-semibold shadow-sm transition-colors duration-300 hover:bg-[#b5935c] sm:w-auto"
           >
             <Link href="/metal-coating">
               Explore Our Solutions
@@ -175,7 +183,7 @@ export function Hero() {
             asChild
             size="lg"
             variant="outline"
-            className="rounded-full border border-[#c9a96e]/50 bg-transparent px-8 py-3.5 text-white font-semibold hover:bg-[#c9a96e] hover:text-[#0e0c0a] transition-colors duration-300 shadow-sm"
+            className="w-full rounded-full border border-[#c9a96e]/60 bg-[rgba(14,12,10,0.50)] px-8 py-3.5 font-semibold text-white shadow-sm backdrop-blur-[3px] transition-colors duration-300 hover:bg-[#c9a96e] hover:text-[#0e0c0a] sm:w-auto md:border-[#c9a96e]/50 md:bg-transparent md:shadow-sm md:backdrop-blur-0"
           >
             <Link href="/home-decor">
               <Play className="mr-2 h-3.5 w-3.5 fill-current" aria-hidden="true" />
@@ -189,30 +197,34 @@ export function Hero() {
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           transition={{ duration: 0.9, ease: [0.22, 1, 0.36, 1], delay: 0.5 }}
-          className="mt-12 grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-6 border-t border-[#c9a96e]/20 pt-12"
+          className="mt-8 sm:mt-12"
           aria-label="Trust indicators"
         >
-          {trustIndicators.map((item, i) => (
-            <motion.div
-              key={item.label}
-              initial={{ opacity: 0, y: 12 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{
-                duration: 0.6,
-                ease: [0.22, 1, 0.36, 1],
-                delay: 0.55 + i * 0.08,
-              }}
-              className="flex items-start gap-2.5"
-            >
-              <item.icon
-                className="mt-0.5 h-4 w-4 shrink-0 text-[#c9a96e]"
-                aria-hidden="true"
-              />
-              <span className="text-xs font-medium leading-tight text-white/90">
-                {item.label}
-              </span>
-            </motion.div>
-          ))}
+          <div className="mx-auto max-w-[760px] rounded-2xl border border-[rgba(201,169,110,0.22)] bg-[linear-gradient(180deg,rgba(32,24,18,0.42),rgba(14,12,10,0.58))] px-4 py-4 shadow-[0_8px_24px_rgba(0,0,0,0.14)] backdrop-blur-[4px] supports-[not(backdrop-filter:blur(0px))]:bg-[rgba(20,16,13,0.78)] sm:bg-[linear-gradient(180deg,rgba(32,24,18,0.52),rgba(14,12,10,0.66))] sm:px-6 sm:py-5 sm:shadow-[0_8px_24px_rgba(0,0,0,0.18)] sm:backdrop-blur-[5px] md:rounded-none md:border-0 md:border-t md:border-[#c9a96e]/20 md:bg-none md:px-0 md:py-0 md:pt-12 md:shadow-none md:backdrop-blur-0 md:supports-[not(backdrop-filter:blur(0px))]:bg-transparent">
+            <div className="grid grid-cols-1 gap-x-8 gap-y-4 text-left sm:grid-cols-2 sm:gap-y-5 md:gap-y-6">
+              {trustIndicators.map((item, i) => (
+                <motion.div
+                  key={item.label}
+                  initial={{ opacity: 0, y: 12 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{
+                    duration: 0.6,
+                    ease: [0.22, 1, 0.36, 1],
+                    delay: 0.55 + i * 0.08,
+                  }}
+                  className="flex items-start gap-2.5 md:gap-3"
+                >
+                  <item.icon
+                    className="mt-0.5 h-4 w-4 shrink-0 text-[#c9a96e]"
+                    aria-hidden="true"
+                  />
+                  <span className="text-[13px] font-medium leading-snug text-white sm:text-sm md:text-xs md:leading-tight md:text-white/90">
+                    {item.label}
+                  </span>
+                </motion.div>
+              ))}
+            </div>
+          </div>
         </motion.div>
       </div>
     </section>

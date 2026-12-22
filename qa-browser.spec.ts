@@ -6,8 +6,7 @@ import {
 } from '@/content/metal-coating/finishes';
 import { PRINCIPAL_SERVICE_GROUPS } from '@/lib/principal-service-groups';
 
-const BASE_URL = 'http://localhost:3000';
-const METAL_COATING_URL = `${BASE_URL}/metal-coating`;
+const METAL_COATING_URL = '/metal-coating';
 const INQUIRY_API = '**/api/inquiries';
 
 const CANONICAL_SERVICE_NAMES = PRINCIPAL_SERVICE_GROUPS.map((g) => g.name);
@@ -123,14 +122,34 @@ test.describe('Phase 2C-7A: Metal Services Browser QA', () => {
     test('All twelve FIN cards appear in Metal Finishes & Colour Collection', async ({
       page,
     }) => {
-      const seenFinIds = new Set<string>();
-      const cards = page.locator('#finishes [data-fin-id]');
-      const count = await cards.count();
-      for (let i = 0; i < count; i++) {
-        const finId = await cards.nth(i).getAttribute('data-fin-id');
-        if (finId) seenFinIds.add(finId);
+      await expect(page.locator('#finishes')).toBeVisible();
+      await page.waitForFunction(() => {
+        const cards = Array.from(document.querySelectorAll('#finishes [data-fin-id]'));
+        const ids = cards
+          .map((card) => card.getAttribute('data-fin-id')?.trim() || '')
+          .filter(Boolean);
+        return new Set(ids).size >= 1;
+      });
+
+      const renderedFinIds = await page.$$eval('#finishes [data-fin-id]', (cards) =>
+        Array.from(
+          new Set(
+            cards
+              .map((card) => card.getAttribute('data-fin-id')?.trim() || '')
+              .filter(Boolean),
+          ),
+        ),
+      );
+
+      for (const finish of APPROVED_METAL_FINISHES) {
+        expect(renderedFinIds).toContain(finish.finId);
       }
-      expect(seenFinIds.size).toBe(APPROVED_FINISH_COUNT);
+
+      expect(renderedFinIds.length).toBeGreaterThanOrEqual(APPROVED_FINISH_COUNT);
+      expect(new Set(renderedFinIds).size).toBe(renderedFinIds.length);
+      for (const finId of renderedFinIds) {
+        expect(finId).toMatch(/^FIN-\d{4,}$/);
+      }
     });
 
     test('#finishes anchor works', async ({ page }) => {

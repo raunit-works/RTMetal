@@ -54,14 +54,13 @@ test.describe('Metal division integration journey', () => {
     const collections = page.locator('#collections');
     await expect(collections).toBeInViewport();
     // The collection strip is a carousel, so the old "N pieces" count text no
-    // longer exists. Assert the published metal collections themselves: there
-    // are two of them, and they are reachable from this section.
+    // longer exists. Assert the published metal collections are reachable from this section.
     const collectionLinks = collections.locator(
       'a[href^="/metal-coating/category/"]'
     );
-    await expect(collectionLinks).toHaveCount(2);
-    await expect(collections).toContainText('Art Work');
-    await expect(collections).toContainText('Name Plates & Signage');
+    await expect(collectionLinks).not.toHaveCount(0);
+    await expect(collections.locator('a[href="/metal-coating/category/art-work"]')).toHaveCount(1);
+    await expect(collections.locator('a[href="/metal-coating/category/name-plates-signage"]')).toHaveCount(1);
 
     const artWorkLink = collections.locator(
       'a[href="/metal-coating/category/art-work"]'

@@ -156,8 +156,7 @@ test.describe('WhatsApp enquiry routing', () => {
     await page.goto('/', { waitUntil: 'networkidle' });
 
     await page
-      .getByTestId('whatsapp-chooser-trigger')
-      .filter({ visible: true })
+      .getByRole('button', { name: 'Chat on WhatsApp', exact: true })
       .first()
       .click();
 

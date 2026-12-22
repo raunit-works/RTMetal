@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import Image from 'next/image';
 import { ChevronLeft, ChevronRight, Instagram, Volume2, VolumeX } from 'lucide-react';
 import { INSTAGRAM_URL } from '@/lib/site';
 import { SectionHeading } from '@/components/sections/section-heading';
@@ -79,14 +80,21 @@ function ReelCard({
       style={{ minWidth: cardW, width: cardW }}
       className="flex flex-col items-center"
     >
-      <button
-        type="button"
-        onClick={onSelect}
+      <div
         className={cn(
-          'relative aspect-[9/16] w-full rounded-xl border border-white/10 bg-[#0e0c0a] overflow-hidden snap-start transition-all duration-300',
+          'relative aspect-[9/16] w-full overflow-hidden rounded-xl border border-white/10 bg-[#0e0c0a] snap-start transition-all duration-300',
           isActive ? 'ring-2 ring-[#c9a96e]/70' : ''
         )}
       >
+        <button
+          type="button"
+          onClick={onSelect}
+          aria-label={`Select ${caption}`}
+          aria-pressed={isActive}
+          className="absolute inset-0 z-[1] rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c9a96e]"
+        >
+          <span className="sr-only">Select {caption}</span>
+        </button>
         {isActive ? (
           <video
             ref={videoRef}
@@ -96,16 +104,16 @@ function ReelCard({
             loop
             muted={isMuted}
             className="h-full w-full object-cover"
-            preload="none"
-            aria-label={`Reel ${index + 1}`}
+            preload="metadata"
+            aria-label={`${caption} video`}
           />
         ) : (
-          <img
+          <Image
             src={poster}
-            alt=""
-            loading="lazy"
-            decoding="async"
-            className="h-full w-full object-cover"
+            alt={`${caption} preview`}
+            fill
+            sizes="(max-width: 640px) 45vw, (max-width: 1024px) 30vw, 210px"
+            className="object-cover"
           />
         )}
         {isActive && (
@@ -115,13 +123,14 @@ function ReelCard({
               e.stopPropagation();
               onToggleMute();
             }}
-            className="absolute bottom-3 right-3 z-10 flex h-10 w-10 items-center justify-center rounded-full bg-black/45 text-white backdrop-blur-sm transition-colors hover:bg-black/65 focus:outline-none focus:ring-2 focus:ring-[#c9a96e]"
-            aria-label={isMuted ? 'Unmute video' : 'Mute video'}
+            className="absolute bottom-3 right-3 z-10 flex h-10 w-10 items-center justify-center rounded-full bg-black/45 text-white backdrop-blur-sm transition-colors hover:bg-black/65 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c9a96e]"
+            aria-label={isMuted ? `Unmute ${caption}` : `Mute ${caption}`}
+            aria-pressed={!isMuted}
           >
             {isMuted ? <VolumeX className="h-5 w-5" /> : <Volume2 className="h-5 w-5" />}
           </button>
         )}
-      </button>
+      </div>
       <div className="mt-3 flex items-center gap-1 text-xs text-[#0e0c0a]">
         <Instagram className="h-3.5 w-3.5 text-[#c9a96e]" />
         <span className="font-medium">@rtmetalcoating</span>
@@ -236,7 +245,15 @@ export function InstagramSection({
     return () => document.removeEventListener('keydown', onKey);
   }, [handlePrev, handleNext]);
 
-  const reducedMotion = typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const [reducedMotion, setReducedMotion] = useState(false);
+
+  useEffect(() => {
+    const media = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const update = () => setReducedMotion(media.matches);
+    update();
+    media.addEventListener('change', update);
+    return () => media.removeEventListener('change', update);
+  }, []);
 
   // Auto-advance
   useEffect(() => {

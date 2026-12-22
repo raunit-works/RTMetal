@@ -442,7 +442,9 @@ test('successful mocked submission publishes immediately and refreshes the summa
   await expect(page.getByTestId('reviews-notice')).toContainText('has been published');
   const section = shell(page, 'metal-product-shell');
   await expect(section.getByTestId('review-summary-text')).toHaveText('5.0 out of 5 · 1 review');
-  await expect(section.getByTestId('review-carousel-item')).toHaveCount(1);
+  // Single-review layout renders a centered card (no carousel); assert no duplicate visible review cards.
+  await expect(section.locator('[data-testid="review-card"]:visible')).toHaveCount(1);
+  await expect(section.getByTestId('review-carousel-item')).toHaveCount(0);
   expect(submittedKeys).toHaveLength(1);
   expect(isHighEntropySubmissionKey(submittedKeys[0])).toBe(true);
 });
@@ -475,7 +477,9 @@ test('duplicate response uses the existing review without inserting it twice', a
 
   await expect(page.getByTestId('reviews-notice')).toContainText('already submitted');
   const section = shell(page, 'metal-product-shell');
-  await expect(section.getByTestId('review-carousel-item')).toHaveCount(1);
+  // Single-review layout renders a centered card (no carousel); assert no duplicate visible review cards.
+  await expect(section.locator('[data-testid="review-card"]:visible')).toHaveCount(1);
+  await expect(section.getByTestId('review-carousel-item')).toHaveCount(0);
   await expect(section.getByTestId('review-summary-text')).toHaveText('5.0 out of 5 · 1 review');
 });
 
@@ -764,7 +768,9 @@ test('confirmed success keeps its message when the refresh fails and offers manu
   await page.getByTestId('reviews-refresh').click();
   await expect(page.getByTestId('reviews-notice')).toHaveText('Reviews are up to date.');
   const section = shell(page, 'metal-product-shell');
-  await expect(section.getByTestId('review-carousel-item')).toHaveCount(1);
+  // Single-review layout renders a centered card (no carousel); assert no duplicate visible review cards.
+  await expect(section.locator('[data-testid="review-card"]:visible')).toHaveCount(1);
+  await expect(section.getByTestId('review-carousel-item')).toHaveCount(0);
   await expect(page.getByTestId('reviews-refresh')).toHaveCount(0);
   expect(postCount).toBe(1);
 });

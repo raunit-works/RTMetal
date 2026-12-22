@@ -90,14 +90,14 @@ test.describe('responsive: interactive states', () => {
     await page.goto('/', { waitUntil: 'domcontentloaded' });
     await page.waitForTimeout(1000);
 
-    const menuButton = page.getByRole('button', { name: /menu|open navigation/i }).first();
+    const menuButton = page.getByRole('button', { name: /open menu|open navigation/i }).first();
     if (await menuButton.count() > 0) {
       await menuButton.click();
       await page.waitForTimeout(500);
       const openOverflow = await page.evaluate(overflowCheck(375));
       expect(openOverflow).toBeLessThanOrEqual(1);
 
-      const closeButton = page.getByRole('button', { name: /close|menu/i }).first();
+      const closeButton = page.locator('#mobile-nav button[aria-label="Close menu"]').first();
       if ((await closeButton.count()) > 0) {
         await closeButton.click();
         await page.waitForTimeout(500);

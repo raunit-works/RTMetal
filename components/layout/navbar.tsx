@@ -526,6 +526,7 @@ export function Navbar() {
                                 </p>
                                 <Link
                                   href="/home-decor"
+                                  aria-label="View all home decor collections"
                                   className="text-xs font-medium transition-colors"
                                   style={{ color: HDR.brass }}
                                   onClick={() => setOpenMenu(null)}

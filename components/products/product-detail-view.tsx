@@ -70,19 +70,17 @@ export function ProductDetailView({ product, division, categoryName, relatedProd
         <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-ink via-ink/80 to-ink/40" />
 
         <div className="relative mx-auto max-w-7xl px-5 pb-[14px] lg:px-10">
-          <Reveal>
-            <div className="flex items-center gap-2 text-xs font-medium uppercase tracking-ultra text-white/70">
-              <Link href="/" className="hover:text-gold transition-colors">
-                Home
-              </Link>
-              <span>/</span>
-              <Link href={division === 'home_decor' ? '/home-decor' : '/metal-coating'} className="hover:text-gold transition-colors">
-                {division === 'home_decor' ? 'Home Decor' : 'Metal Services'}
-              </Link>
-              <span>/</span>
-              <span className="text-gold">{product.name}</span>
-            </div>
-          </Reveal>
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-medium uppercase tracking-ultra text-white/70">
+            <Link href="/" className="transition-colors hover:text-gold">
+              Home
+            </Link>
+            <span aria-hidden="true">/</span>
+            <Link href={division === 'home_decor' ? '/home-decor' : '/metal-coating'} className="transition-colors hover:text-gold">
+              {division === 'home_decor' ? 'Home Decor' : 'Metal Services'}
+            </Link>
+            <span aria-hidden="true">/</span>
+            <span className="max-w-full break-words text-gold" aria-current="page">{product.name}</span>
+          </div>
         </div>
       </section>
 
@@ -142,7 +140,7 @@ export function ProductDetailView({ product, division, categoryName, relatedProd
                 {/* Extended Product Specifications (if available) */}
                 {hasExtendedSpecs && (
                   <div className="mt-6 rounded-2xl border border-border/80 bg-muted/30 p-5 space-y-2.5 text-xs text-foreground/80">
-                    <div className="flex items-center gap-2 text-gold font-semibold uppercase tracking-wider mb-3">
+                    <div className="flex items-center gap-2 text-gold-deep font-semibold uppercase tracking-wider mb-3">
                       <Info className="h-3.5 w-3.5" />
                       Product Specifications
                     </div>
@@ -234,7 +232,7 @@ export function ProductDetailView({ product, division, categoryName, relatedProd
           <ProductReviewsSection
             productId={product.id}
             productName={product.name}
-            className="mt-14 sm:mt-12 md:mt-12 lg:mt-16"
+            className="mt-8 lg:mt-16"
           />
         </div>
       </section>

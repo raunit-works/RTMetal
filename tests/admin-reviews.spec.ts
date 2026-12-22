@@ -8,6 +8,8 @@ import {
 import { getAdminReviewList, getAdminReviewsDashboard } from '@/lib/review/admin';
 import {
   DEFAULT_ADMIN_REVIEW_QUERY,
+  formatAdminReviewDate,
+  formatAdminReviewDateTime,
   getAdminReviewPageState,
   isAdminReviewSchemaMissing,
   normalizeAdminReviewSearch,
@@ -78,6 +80,11 @@ test.describe('admin review helpers', () => {
     expect(isAdminReviewSchemaMissing({ code: '42P01' })).toBeTruthy();
     expect(isAdminReviewSchemaMissing({ message: 'Could not find the function public.is_admin()' })).toBeTruthy();
     expect(isAdminReviewSchemaMissing({ message: 'Network error' })).toBeFalsy();
+  });
+
+  test('formats admin review timestamps deterministically in India time', () => {
+    expect(formatAdminReviewDateTime('2026-11-20T10:00:00.000Z')).toBe('20 Nov 2026, 03:30 pm');
+    expect(formatAdminReviewDate('2026-11-20T10:00:00.000Z')).toBe('20 Nov 2026');
   });
 });
 

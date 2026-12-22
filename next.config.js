@@ -14,6 +14,7 @@ const nextConfig = {
     // for both. WebP keeps metal detail while removing the cold-render delay.
     formats: ['image/webp'],
     minimumCacheTTL: 31536000,
+    qualities: [70, 75],
     remotePatterns: [
       { protocol: 'https', hostname: 'images.unsplash.com' },
       { protocol: 'https', hostname: 'images.pexels.com' },
@@ -23,6 +24,9 @@ const nextConfig = {
         ? [{ protocol: 'https', hostname: supabaseImageHost, pathname: '/storage/v1/object/**' }]
         : []),
     ],
+  },
+  experimental: {
+    optimizePackageImports: ['lucide-react', 'framer-motion'],
   },
 };
 

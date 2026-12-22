@@ -130,26 +130,32 @@ export function getAdminReviewStatusLabel(status: ProductReviewStatus): string {
   return status === 'published' ? 'Published' : 'Archived';
 }
 
+const ADMIN_REVIEW_LOCALE = 'en-IN';
+const ADMIN_REVIEW_TIME_ZONE = 'Asia/Kolkata';
+
 export function formatAdminReviewDate(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return 'Unknown date';
-  return date.toLocaleDateString(undefined, {
+  return new Intl.DateTimeFormat(ADMIN_REVIEW_LOCALE, {
     year: 'numeric',
     month: 'short',
     day: 'numeric',
-  });
+    timeZone: ADMIN_REVIEW_TIME_ZONE,
+  }).format(date);
 }
 
 export function formatAdminReviewDateTime(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return 'Unknown date';
-  return date.toLocaleString(undefined, {
+  return new Intl.DateTimeFormat(ADMIN_REVIEW_LOCALE, {
     year: 'numeric',
     month: 'short',
     day: 'numeric',
     hour: '2-digit',
     minute: '2-digit',
-  });
+    hour12: true,
+    timeZone: ADMIN_REVIEW_TIME_ZONE,
+  }).format(date);
 }
 
 export function getAdminReviewDivisionLabel(division: MainSection | null | undefined): string {

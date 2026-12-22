@@ -116,6 +116,7 @@ function AdminReviewDetailDialog({
   onRetry: () => void;
   onClose: () => void;
 }) {
+  const closeButtonRef = React.useRef<HTMLButtonElement>(null);
   const message = error
     ? error.status === 400 || error.status === 404 || error.kind === 'invalid'
       ? 'This review is no longer available.'
@@ -124,24 +125,42 @@ function AdminReviewDetailDialog({
         : 'Review details could not be loaded right now.'
     : 'This review is no longer available.';
   const canRetry = Boolean(error && error.status !== 400 && error.status !== 404 && error.kind !== 'invalid');
+
+  React.useEffect(() => {
+    closeButtonRef.current?.focus();
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
+
   return (
     <div
       data-testid="admin-review-detail-dialog"
       role="dialog"
       aria-modal="true"
       aria-label="Review details"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
     >
       <div className="w-full max-w-2xl">
         <AdminFormPanel
+          panelClassName="border-[#E3DDD3] bg-[#FCFAF6] text-[#302D27] shadow-[0_24px_80px_rgba(0,0,0,0.32)]"
           title="Review details"
           icon={<Star className="h-4 w-4 text-gold-deep" aria-hidden="true" />}
           footer={
             <button
+              ref={closeButtonRef}
               type="button"
               data-testid="admin-review-detail-close"
               onClick={onClose}
-              className="inline-flex h-9 items-center rounded-xl border border-border px-4 text-xs font-medium hover:bg-muted"
+              className="inline-flex h-9 items-center rounded-xl border border-[#D9D2C6] bg-white px-4 text-xs font-medium text-[#302D27] hover:bg-[#F3EDE3] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B18A53]"
             >
               Close
             </button>
@@ -321,7 +340,7 @@ export function AdminReviewsPanel({
           <div>
             <h3 className="text-base font-semibold">Review notifications</h3>
             <p className="mt-1 text-xs text-muted-foreground">
-              New reviews create a persisted notification once the review database migrations are applied.
+              New reviews appear here as soon as they&apos;re published.
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -355,7 +374,7 @@ export function AdminReviewsPanel({
 
         {!notificationsAvailable ? (
           <p className="mt-4 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs text-amber-700">
-            Notifications are unavailable until the review database migrations are applied.
+            Review notifications are unavailable right now.
           </p>
         ) : notifications.notifications.length === 0 ? (
           <p className="mt-4 text-xs text-muted-foreground">No review notifications yet.</p>
@@ -394,7 +413,7 @@ export function AdminReviewsPanel({
           <div>
             <p className="font-semibold">Reviews are not available yet.</p>
             <p className="mt-1 text-xs">
-              The admin workspace remains fully usable. Apply the review database migrations to enable review management.
+              Review management is unavailable right now. The rest of the admin workspace remains usable.
             </p>
           </div>
         </div>

@@ -35,8 +35,8 @@ test.describe('customer enquiry action', () => {
 
     await card.getByRole('link', { name: 'Enquire Now' }).click();
 
-    await page.waitForURL(/[?&]finish=Silver/);
-    await page.waitForURL(/#contact$/);
+    await expect(page).toHaveURL(/[?&]finish=Silver/);
+    await expect(page).toHaveURL(/#contact/);
 
     const message = page.locator('#contact textarea');
     await expect(message).toBeVisible();
@@ -77,17 +77,18 @@ test.describe('customer enquiry action', () => {
       .getAttribute('data-variant-id');
 
     await card.getByRole('link', { name: 'Enquire Now' }).click();
-    await page.waitForURL(/#contact$/);
-
-    await page.locator('#contact input[placeholder="Your name"]').fill('Test Customer');
-    await page
-      .locator('#contact input[placeholder="+91 98765 43210"]')
-      .fill('+91 98765 43210');
-    await page.locator('#contact input[placeholder="you@email.com"]').fill(
+    await expect(page).toHaveURL(/#contact/);
+    const contactSection = page.locator('#contact');
+    await expect(contactSection).toBeVisible();
+    const nameInput = contactSection.locator('input[placeholder="Your name"]');
+    await expect(nameInput).toBeVisible();
+    await nameInput.fill('Test Customer');
+    await contactSection.locator('input[placeholder="+91 98765 43210"]').fill('+91 98765 43210');
+    await contactSection.locator('input[placeholder="you@email.com"]').fill(
       'test.customer@example.com'
     );
 
-    await page.getByRole('button', { name: /Send Enquiry/i }).click();
+    await contactSection.getByRole('button', { name: /Send Enquiry/i }).click();
 
     await expect.poll(() => payload, { timeout: 15000 }).toBeTruthy();
     const body = payload as unknown as Record<string, unknown>;

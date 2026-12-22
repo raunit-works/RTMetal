@@ -131,7 +131,7 @@ export function MaterialsShowcase() {
                         src={mat.image}
                         alt={mat.alt}
                         fill
-                        sizes="(max-width: 640px) 85vw, (max-width: 1024px) 30vw, (max-width: 1280px) 15vw, 14vw"
+                        sizes="(max-width: 640px) 46vw, (max-width: 1024px) 30vw, (max-width: 1280px) 15vw, 172px"
                         className="object-cover transition-transform duration-700 ease-out group-hover:scale-105"
                       />
                     ) : (

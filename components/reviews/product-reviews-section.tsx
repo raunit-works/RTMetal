@@ -370,25 +370,35 @@ function ProductReviewsContent({
         {showReviews && (
           <>
             <div className="mt-10 hidden md:block">
-              <Carousel
-                opts={{ align: 'start', containScroll: 'trimSnaps' }}
-                setApi={setCarouselApi}
-                tabIndex={0}
-                aria-label="Customer reviews carousel"
-                className="focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B18A53]"
-              >
-                <CarouselContent className="-ml-4 lg:-ml-5">
+              {reviews.length === 1 ? (
+                <div className="mx-auto max-w-xl">
+                  <ReviewCard review={reviews[0]} />
+                </div>
+              ) : reviews.length === 2 ? (
+                <div className="mx-auto grid max-w-5xl gap-6 md:grid-cols-2">
                   {reviews.map((review) => (
-                    <CarouselItem
-                      key={review.id}
-                      data-testid="review-carousel-item"
-                      className="pl-4 md:basis-1/2 lg:basis-1/3 lg:pl-5"
-                    >
-                      <ReviewCard review={review} />
-                    </CarouselItem>
+                    <ReviewCard key={review.id} review={review} />
                   ))}
-                </CarouselContent>
-                {reviews.length > 1 && (
+                </div>
+              ) : (
+                <Carousel
+                  opts={{ align: 'start', containScroll: 'trimSnaps' }}
+                  setApi={setCarouselApi}
+                  tabIndex={0}
+                  aria-label="Customer reviews carousel"
+                  className="focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B18A53]"
+                >
+                  <CarouselContent className="-ml-4 lg:-ml-5">
+                    {reviews.map((review) => (
+                      <CarouselItem
+                        key={review.id}
+                        data-testid="review-carousel-item"
+                        className="pl-4 md:basis-1/2 lg:basis-1/3 lg:pl-5"
+                      >
+                        <ReviewCard review={review} />
+                      </CarouselItem>
+                    ))}
+                  </CarouselContent>
                   <div className="mt-8 flex items-center justify-center gap-4">
                     <CarouselPrevious
                       data-testid="review-carousel-prev"
@@ -414,10 +424,9 @@ function ProductReviewsContent({
                       className="static right-auto top-auto h-11 w-11 translate-x-0 translate-y-0 border-[#E3DDD3] text-[#302D27]"
                     />
                   </div>
-                )}
-              </Carousel>
+                </Carousel>
+              )}
             </div>
-
             <div data-testid="review-mobile-list" className="mt-8 grid gap-4 md:hidden">
               {reviews.map((review) => (
                 <ReviewCard key={review.id} review={review} />

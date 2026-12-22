@@ -378,6 +378,48 @@ test('mobile bottom sheet stays anchored with visible close and reachable footer
 
   for (const viewport of viewports) {
     const { section } = await prepare(page, HOME_PATH, viewport, 'empty');
+    const backLink = page.locator('a', { hasText: 'Back to Collection' }).first();
+    await backLink.scrollIntoViewIfNeeded();
+    await expect
+      .poll(async () =>
+        page.evaluate(() => {
+          const back = Array.from(document.querySelectorAll('a')).find((item) =>
+            item.textContent?.includes('Back to Collection')
+          );
+          const reviews = document.querySelector('[data-testid="reviews-section"]');
+          const backBox = back?.getBoundingClientRect();
+          const reviewBox = reviews?.getBoundingClientRect();
+          if (!backBox || !reviewBox) return null;
+          let el = back?.parentElement as HTMLElement | null;
+          while (el) {
+            const style = getComputedStyle(el);
+            if (style.transform && style.transform !== 'none') return null;
+            el = el.parentElement;
+          }
+          return Math.round(reviewBox.top - backBox.bottom);
+        })
+      , { timeout: 5000 })
+      .toBeGreaterThanOrEqual(24);
+    await expect
+      .poll(async () =>
+        page.evaluate(() => {
+          const back = Array.from(document.querySelectorAll('a')).find((item) =>
+            item.textContent?.includes('Back to Collection')
+          );
+          const reviews = document.querySelector('[data-testid="reviews-section"]');
+          const backBox = back?.getBoundingClientRect();
+          const reviewBox = reviews?.getBoundingClientRect();
+          if (!backBox || !reviewBox) return null;
+          let el = back?.parentElement as HTMLElement | null;
+          while (el) {
+            const style = getComputedStyle(el);
+            if (style.transform && style.transform !== 'none') return null;
+            el = el.parentElement;
+          }
+          return Math.round(reviewBox.top - backBox.bottom);
+        })
+      , { timeout: 5000 })
+      .toBeLessThanOrEqual(32);
     const spacing = await page.evaluate(() => {
       const back = Array.from(document.querySelectorAll('a')).find((item) =>
         item.textContent?.includes('Back to Collection')
@@ -387,8 +429,6 @@ test('mobile bottom sheet stays anchored with visible close and reachable footer
       const reviewBox = reviews?.getBoundingClientRect();
       return backBox && reviewBox ? Math.round(reviewBox.top - backBox.bottom) : null;
     });
-    expect(spacing).toBeGreaterThanOrEqual(24);
-    expect(spacing).toBeLessThanOrEqual(32);
 
     await section.getByTestId('write-review-button').click();
     const metrics = await expectShellIntegrity(page);

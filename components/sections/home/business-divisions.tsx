@@ -43,6 +43,7 @@ export function BusinessDivisions() {
   return (
     <section id="divisions" className="bg-[#f8f5f0] py-6 ">
       <div className="mx-auto max-w-7xl px-5 lg:px-10">
+        <h2 className="sr-only">Our business divisions</h2>
         <div className="grid gap-4 sm:gap-5 lg:grid-cols-2">
           {divisions.map((div, i) => (
             <Reveal key={div.slug} delay={i * 0.1}>

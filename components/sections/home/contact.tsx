@@ -317,10 +317,15 @@ export function ContactSection() {
                 </div>
               </div>
               <div className="mt-5">
-                <label className="mb-2 block text-xs font-medium uppercase tracking-wider text-muted-foreground">
+                <label
+                  htmlFor="contact-interest"
+                  className="mb-2 block text-xs font-medium uppercase tracking-wider text-muted-foreground"
+                >
                   I am interested in
                 </label>
                 <select
+                  id="contact-interest"
+                  name="interest"
                   value={interest}
                   onChange={(e) => setInterest(e.target.value)}
                   disabled={submitting}
